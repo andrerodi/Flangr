@@ -1,0 +1,26 @@
+@using AndRod.Flangr.Application.Security
+
+<AuthorizeView>
+    <Authorized>
+        @{
+            CurrentUser? user = SessionClaims.ToCurrentUser(context.User);
+        }
+        @if (user is not null)
+        {
+            <div class="pop-usermenu">
+                <MudIcon Icon="@Icons.Material.Filled.AccountCircle" />
+                <span class="pop-usermenu-text">
+                    <span class="pop-usermenu-name">@user.DisplayName</span>
+                    <span class="pop-usermenu-role">@user.Role</span>
+                </span>
+                <form method="post" action="/account/signout">
+                    <AntiforgeryToken />
+                    <MudTooltip Text="Sign out">
+                        <MudIconButton Icon="@Icons.Material.Filled.Logout" Color="Color.Inherit"
+                                       ButtonType="ButtonType.Submit" aria-label="Sign out" />
+                    </MudTooltip>
+                </form>
+            </div>
+        }
+    </Authorized>
+</AuthorizeView>

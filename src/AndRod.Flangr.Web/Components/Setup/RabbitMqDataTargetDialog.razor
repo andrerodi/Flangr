@@ -1,0 +1,75 @@
+@using AndRod.Flangr.Application.DataTargets.RabbitMq.CreateRabbitMqDataTarget
+@using AndRod.Flangr.Application.DataTargets.RabbitMq.GetRabbitMqDataTarget
+@using AndRod.Flangr.Application.DataTargets.RabbitMq.UpdateRabbitMqDataTarget
+@using AndRod.Flangr.Domain.DataTargets
+@inherits EditDialogBase
+@inject ScopedMediator Mediator
+
+@* Creates or edits a RabbitMQ data target. *@
+
+<EditDialogFrame Accent="PopAccent.Target" Icon="@Icons.Material.Filled.Hive" Kind="RabbitMQ target"
+                 Loading="IsLoading" Saving="IsSaving" Errors="Errors" OnSave="SaveAsync">
+    <DialogSection Title="Connection" Icon="@Icons.Material.Filled.Lan">
+        <MudTextField @bind-Value="_name" Label="Name" Required Immediate />
+        <MudTextField @bind-Value="_brokerUrl" Label="Broker URL" Required Immediate
+                      Placeholder="amqp://broker:5672/vhost" HelperText="amqp:// or amqps:// (TLS)" />
+    </DialogSection>
+    <DialogSection Title="Delivery" Icon="@Icons.Material.Filled.Send">
+        <MudTextField @bind-Value="_exchange" Label="Exchange" Immediate
+                      HelperText="Leave empty for the default exchange" />
+        <MudTextField @bind-Value="_routingKey" Label="Routing key" Required Immediate
+                      Placeholder="plant.{sourceName}.{variableName}"
+                      HelperText="@($"Placeholders: {string.Join(", ", TopicTemplate.KnownPlaceholders.Select(p => $"{{{p}}}"))}")" />
+    </DialogSection>
+</EditDialogFrame>
+
+@code {
+    /// <summary>The data target to edit; <c>null</c> to create one.</summary>
+    [Parameter]
+    public DataTargetId? Id { get; set; }
+
+    private long _version;
+    private string _name = "";
+    private string _brokerUrl = "";
+    private string _exchange = "";
+    private string _routingKey = "flangr.{sourceName}.{variableName}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id is { } id)
+        {
+            Result<RabbitMqDataTargetDetails> details = await Mediator.QueryAsync(new GetRabbitMqDataTargetQuery(id));
+
+            if (details.IsSuccess)
+            {
+                RabbitMqDataTargetDetails target = details.Value;
+                _version = target.Version;
+                _name = target.Name;
+                _brokerUrl = target.BrokerUrl;
+                _exchange = target.Exchange;
+                _routingKey = target.RoutingKey;
+            }
+            else
+            {
+                Errors = ResultMessages.Of(details);
+            }
+        }
+
+        IsLoading = false;
+    }
+
+    private Task SaveAsync() =>
+        SaveAndCloseAsync(async () =>
+        {
+            if (Id is { } id)
+            {
+                return await Mediator.SendAsync(
+                    new UpdateRabbitMqDataTargetCommand(id, _version, _name, _brokerUrl, _exchange, _routingKey)
+                );
+            }
+
+            return await Mediator.SendAsync(
+                new CreateRabbitMqDataTargetCommand(_name, _brokerUrl, _exchange, _routingKey)
+            );
+        });
+}

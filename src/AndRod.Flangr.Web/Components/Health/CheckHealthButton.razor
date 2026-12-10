@@ -1,0 +1,48 @@
+@using AndRod.Flangr.Application.Health.CheckPartnerHealth
+@using Ardalis.Result
+@using AndRod.Flangr.Web.Setup
+@inject ScopedMediator Mediator
+@inject ISnackbar Snackbar
+
+@* Checks all data sources and data targets now instead of waiting for the next round. *@
+
+<MudTooltip Text="Check availability of all data sources and targets now">
+    <MudButton Variant="@(Compact ? Variant.Text : Variant.Filled)" Color="Color.Primary"
+               Size="@(Compact ? Size.Small : Size.Medium)" Class="@(Compact ? null : "pop-button")"
+               Disabled="_checking" OnClick="CheckAsync"
+               StartIcon="@(_checking ? null : Icons.Material.Filled.MonitorHeart)">
+        @if (_checking)
+        {
+            <MudProgressCircular Size="Size.Small" Indeterminate Class="mr-2" />
+        }
+        Check now
+    </MudButton>
+</MudTooltip>
+
+@code {
+    private bool _checking;
+
+    /// <summary>Whether it sits in a toolbar of small text buttons rather than on its own.</summary>
+    [Parameter]
+    public bool Compact { get; set; }
+
+    private async Task CheckAsync()
+    {
+        _checking = true;
+
+        try
+        {
+            // The page re-renders through PartnerHealthChecker.Changed.
+            Result result = await Mediator.SendAsync(new CheckPartnerHealthCommand());
+
+            if (!result.IsSuccess)
+            {
+                Snackbar.Add(string.Join(" ", ResultMessages.Of(result)), Severity.Error);
+            }
+        }
+        finally
+        {
+            _checking = false;
+        }
+    }
+}

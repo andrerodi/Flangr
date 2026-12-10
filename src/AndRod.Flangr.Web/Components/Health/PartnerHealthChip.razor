@@ -1,0 +1,40 @@
+@* The latest health check result of a data source or data target, with the details in a tooltip. *@
+
+<MudTooltip>
+    <TooltipContent>
+        @if (Health is null)
+        {
+            <MudText Typo="Typo.body2">Not checked yet; checks run every few seconds.</MudText>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(Health.Description))
+            {
+                <MudText Typo="Typo.body2">@Health.Description</MudText>
+            }
+            <MudText Typo="Typo.caption">
+                Checked at @Health.CheckedAt.ToLocalTime().ToString("HH:mm:ss") in @Health.Duration.TotalMilliseconds.ToString("0") ms
+            </MudText>
+        }
+    </TooltipContent>
+    <ChildContent>
+        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Look.Color" Icon="@Look.Icon">
+            @Look.Text
+        </MudChip>
+    </ChildContent>
+</MudTooltip>
+
+@code {
+    /// <summary>The latest result, or <c>null</c> if the partner was not checked yet.</summary>
+    [Parameter]
+    public PartnerHealth? Health { get; set; }
+
+    private (Color Color, string Icon, string Text) Look =>
+        Health?.Status switch
+        {
+            HealthStatus.Healthy => (Color.Success, Icons.Material.Filled.CheckCircle, "Available"),
+            HealthStatus.Degraded => (Color.Warning, Icons.Material.Filled.Warning, "Degraded"),
+            HealthStatus.Unhealthy => (Color.Error, Icons.Material.Filled.Error, "Unavailable"),
+            _ => (Color.Default, Icons.Material.Filled.HourglassEmpty, "Unknown"),
+        };
+}

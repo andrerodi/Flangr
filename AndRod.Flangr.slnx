@@ -1,0 +1,35 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AndRod.Flangr.Application/AndRod.Flangr.Application.csproj" />
+    <Project Path="src/AndRod.Flangr.Base/AndRod.Flangr.Base.csproj" />
+    <Project Path="src/AndRod.Flangr.Domain/AndRod.Flangr.Domain.csproj" />
+    <Project Path="src/AndRod.Flangr.Infrastructure.Mqtt/AndRod.Flangr.Infrastructure.Mqtt.csproj" />
+    <Project Path="src/AndRod.Flangr.Infrastructure.OpcUa/AndRod.Flangr.Infrastructure.OpcUa.csproj" />
+    <Project Path="src/AndRod.Flangr.Infrastructure/AndRod.Flangr.Infrastructure.csproj" />
+    <Project Path="src/AndRod.Flangr.Licensing/AndRod.Flangr.Licensing.csproj" />
+    <Project Path="src/AndRod.Flangr.Plugins/AndRod.Flangr.Plugins.csproj" />
+    <Project Path="src/AndRod.Flangr.Web/AndRod.Flangr.Web.csproj" />
+  </Folder>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/AndRod.Flangr.Infrastructure.OpcUa.Benchmarks/AndRod.Flangr.Infrastructure.OpcUa.Benchmarks.csproj" />
+  </Folder>
+  <Folder Name="/test/">
+    <Project Path="test/AndRod.Flangr.Application.Tests/AndRod.Flangr.Application.Tests.csproj" />
+    <Project Path="test/AndRod.Flangr.Base.Tests/AndRod.Flangr.Base.Tests.csproj" />
+    <Project Path="test/AndRod.Flangr.Domain.Tests/AndRod.Flangr.Domain.Tests.csproj" />
+    <Project Path="test/AndRod.Flangr.Infrastructure.Mqtt.Tests/AndRod.Flangr.Infrastructure.Mqtt.Tests.csproj" />
+    <Project Path="test/AndRod.Flangr.Infrastructure.OpcUa.IntegrationTests/AndRod.Flangr.Infrastructure.OpcUa.IntegrationTests.csproj" />
+    <Project Path="test/AndRod.Flangr.Infrastructure.OpcUa.Tests/AndRod.Flangr.Infrastructure.OpcUa.Tests.csproj" />
+    <Project Path="test/AndRod.Flangr.Infrastructure.Tests/AndRod.Flangr.Infrastructure.Tests.csproj" />
+    <Project Path="test/AndRod.Flangr.Licensing.Tests/AndRod.Flangr.Licensing.Tests.csproj" />
+    <Project Path="test/AndRod.Flangr.Web.Testing/AndRod.Flangr.Web.Testing.csproj" />
+    <Project Path="test/AndRod.Flangr.Web.TestPlugin/AndRod.Flangr.Web.TestPlugin.csproj" />
+    <Project Path="test/AndRod.Flangr.Web.Tests/AndRod.Flangr.Web.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/AndRod.Flangr.LicenseGen.App/AndRod.Flangr.LicenseGen.App.csproj" />
+    <Project Path="tools/AndRod.Flangr.LicenseGen/AndRod.Flangr.LicenseGen.csproj" />
+    <Project Path="tools/AndRod.Flangr.OpcUaBrowse/AndRod.Flangr.OpcUaBrowse.csproj" />
+    <Project Path="tools/AndRod.Flangr.OpcUaSubscribe/AndRod.Flangr.OpcUaSubscribe.csproj" />
+  </Folder>
+</Solution>

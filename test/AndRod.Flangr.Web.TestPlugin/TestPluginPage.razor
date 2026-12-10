@@ -1,0 +1,9 @@
+@page "/settings/test-plugin"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@using MudBlazor
+@attribute [Authorize(Policy = "Admin")]
+
+<PageTitle>Test plugin · Flangr</PageTitle>
+
+<MudText Typo="Typo.h4">Test plugin page</MudText>

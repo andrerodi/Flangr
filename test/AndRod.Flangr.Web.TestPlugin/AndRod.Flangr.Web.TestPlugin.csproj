@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <!-- Copies its private dependencies (Humanizer) next to it, as a real plugin folder holds them. -->
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <!-- dotnet ef loads this plugin from its own output folder, which then needs the host's assemblies too:
+         run it as `EF_DESIGN=true dotnet ef ...`, then delete bin and obj. -->
+    <HostAssembliesCopied Condition="'$(EF_DESIGN)' == 'true'">true</HostAssembliesCopied>
+    <HostAssembliesCopied Condition="'$(HostAssembliesCopied)' == ''">false</HostAssembliesCopied>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The host's assemblies: compiled against, never copied, so the host's copy is shared. -->
+    <ProjectReference Include="..\..\src\AndRod.Flangr.Plugins\AndRod.Flangr.Plugins.csproj">
+      <Private>$(HostAssembliesCopied)</Private>
+      <ExcludeAssets Condition="'$(HostAssembliesCopied)' != 'true'">runtime</ExcludeAssets>
+    </ProjectReference>
+    <ProjectReference Include="..\..\src\AndRod.Flangr.Application\AndRod.Flangr.Application.csproj">
+      <Private>$(HostAssembliesCopied)</Private>
+      <ExcludeAssets Condition="'$(HostAssembliesCopied)' != 'true'">runtime</ExcludeAssets>
+    </ProjectReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MudBlazor" Version="9.14.0">
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
+    <!-- A private dependency the host does not have; a plugin folder without it cannot load. -->
+    <PackageReference Include="Humanizer.Core" Version="2.14.1" />
+    <!--
+      EF Core. dotnet ef loads the plugin's own output folder, so these DLLs are copied there for it; the host's copies
+      are what a running gateway uses, and the Web.Tests build leaves EF out of the plugin folder it installs.
+    -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15">
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <!-- Added to every project under test/ (Directory.Build.props), but this one is a plugin, not a test runner. -->
+    <PackageReference Remove="Microsoft.Testing.Extensions.CodeCoverage" />
+  </ItemGroup>
+</Project>

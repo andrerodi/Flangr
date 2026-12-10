@@ -1,0 +1,280 @@
+@page "/first-start"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@layout AccountLayout
+@using System.ComponentModel.DataAnnotations
+@using AndRod.Flangr.Application.Security
+@using AndRod.Flangr.Application.Users
+@using AndRod.Flangr.Application.Users.CreateFirstAdmin
+@using AndRod.Flangr.Domain.Security
+@using AndRod.Flangr.Web.Security
+@using AndRod.Flangr.Web.Setup
+@using Ardalis.Result
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@using Microsoft.AspNetCore.Identity
+@inject ISetupCode SetupCode
+@inject ScopedMediator Mediator
+@inject UserManager<LocalUser> Users
+@inject SignInThrottle Throttle
+@inject NavigationManager Navigation
+@inject TimeProvider Time
+@inject SessionActivity Activity
+
+<PageTitle>First start · Flangr</PageTitle>
+
+@if (!SetupCode.IsActive)
+{
+    <PopTitle Icon="@Icons.Material.Filled.SearchOff" Kind="Flangr" Title="Not found" Large />
+    <MudText Class="mt-4">There is nothing to set up here.</MudText>
+    <MudLink Href="/signin" Class="mt-4">Go to sign-in</MudLink>
+}
+else
+{
+    <PopTitle Icon="@Icons.Material.Filled.RocketLaunch" Kind="First start" Title="@Steps[_step].Title" Large />
+
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mt-4">@_error</MudAlert>
+    }
+
+    @if (_problems.Count > 0)
+    {
+        <MudAlert Severity="Severity.Error" Class="mt-4">
+            @foreach (string problem in _problems)
+            {
+                <div>@problem</div>
+            }
+        </MudAlert>
+    }
+
+    @Steps[_step].Body
+}
+
+@code {
+    // The steps in order. A later step (e.g. a license step) goes into this list before "account".
+    private sealed record Step(string Title, RenderFragment Body);
+
+    private List<Step> Steps => _steps ??= [new("Setup code", CodeStep), new("Create administrator", AccountStep)];
+
+    private List<Step>? _steps;
+    private int _step;
+    private string? _error;
+    private readonly List<string> _problems = [];
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    private CodeModel? _code;
+
+    [SupplyParameterFromForm(FormName = "code")]
+    private CodeModel Code
+    {
+        get => _code ??= new();
+        set => _code = value;
+    }
+
+    private AccountModel? _account;
+
+    [SupplyParameterFromForm(FormName = "account")]
+    private AccountModel Account
+    {
+        get => _account ??= new();
+        set => _account = value;
+    }
+
+    protected override void OnInitialized()
+    {
+        if (!SetupCode.IsActive)
+        {
+            HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+        }
+
+        // A repeated field of a failed post: the code travels on, the passwords never come back.
+        if (HttpContext.Request.HasFormContentType && HttpContext.Request.Form.ContainsKey("Account.SetupCode"))
+        {
+            _step = 1;
+        }
+    }
+
+    private RenderFragment CodeStep => __builder =>
+    {
+        <EditForm Model="Code" FormName="code" OnValidSubmit="CheckCode" class="pop-account-form">
+            <DataAnnotationsValidator />
+            <label>
+                <span class="pop-account-label">Setup code (find it in the log or in setup-code.txt in the data folder)</span>
+                <InputText @bind-Value="Code.SetupCode" class="pop-account-input" placeholder="XXXXX-XXXXX"
+                           autocomplete="off" autofocus />
+                <ValidationMessage For="() => Code.SetupCode" class="pop-account-invalid" />
+            </label>
+            <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                       EndIcon="@Icons.Material.Filled.ArrowForward">
+                Continue
+            </MudButton>
+        </EditForm>
+    };
+
+    private RenderFragment AccountStep => __builder =>
+    {
+        <EditForm Model="Account" FormName="account" OnValidSubmit="CreateAdminAsync" OnInvalidSubmit="ForgetPasswords" class="pop-account-form">
+            <DataAnnotationsValidator />
+            <input type="hidden" name="Account.SetupCode" value="@Account.SetupCode" />
+            <label>
+                <span class="pop-account-label">User name</span>
+                <InputText @bind-Value="Account.UserName" class="pop-account-input" autocomplete="username" autofocus />
+                <ValidationMessage For="() => Account.UserName" class="pop-account-invalid" />
+            </label>
+            <label>
+                <span class="pop-account-label">Display name</span>
+                <InputText @bind-Value="Account.DisplayName" class="pop-account-input" autocomplete="name" />
+                <ValidationMessage For="() => Account.DisplayName" class="pop-account-invalid" />
+            </label>
+            <label>
+                <span class="pop-account-label">Password</span>
+                <InputText type="password" @bind-Value="Account.Password" class="pop-account-input" autocomplete="new-password" />
+                <ValidationMessage For="() => Account.Password" class="pop-account-invalid" />
+            </label>
+            <label>
+                <span class="pop-account-label">Repeat password</span>
+                <InputText type="password" @bind-Value="Account.RepeatPassword" class="pop-account-input" autocomplete="new-password" />
+                <ValidationMessage For="() => Account.RepeatPassword" class="pop-account-invalid" />
+            </label>
+            <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                       StartIcon="@Icons.Material.Filled.PersonAdd">
+                Create administrator
+            </MudButton>
+        </EditForm>
+    };
+
+    /// <summary>Counts a try of the code (both steps carry it); false, with the 429 set, when over the limit.</summary>
+    private bool Allowed()
+    {
+        string clientIp = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        if (Throttle.TryAcquireSetupCode(clientIp))
+        {
+            return true;
+        }
+
+        HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        _error = "Too many attempts. Wait a few minutes.";
+        return false;
+    }
+
+    private void CheckCode()
+    {
+        _step = 0;
+        if (!SetupCode.IsActive || !Allowed())
+        {
+            return;
+        }
+
+        if (!SetupCode.Matches(Code.SetupCode))
+        {
+            _error = "The setup code is wrong.";
+            return;
+        }
+
+        Account.SetupCode = Code.SetupCode.Trim();
+        _step = 1;
+    }
+
+    // A rejected post must not echo the passwords back either.
+    private void ForgetPasswords()
+    {
+        _step = 1;
+        Account.Password = string.Empty;
+        Account.RepeatPassword = string.Empty;
+    }
+
+    private async Task CreateAdminAsync()
+    {
+        _step = 1;
+        string password = Account.Password;
+        // The passwords are never shown again, whatever happens.
+        Account.Password = string.Empty;
+        Account.RepeatPassword = string.Empty;
+        if (!SetupCode.IsActive || !Allowed())
+        {
+            return;
+        }
+
+        Result result = await Mediator.SendAsync(
+            new CreateFirstAdminCommand(Account.SetupCode, Account.UserName, Account.DisplayName, password),
+            HttpContext.RequestAborted
+        );
+        switch (result.Status)
+        {
+            case ResultStatus.Ok:
+                await SignInNewAdminAsync();
+                return;
+            case ResultStatus.Unauthorized:
+                _step = 0;
+                _error = "The setup code is wrong.";
+                return;
+            case ResultStatus.Invalid:
+                _problems.AddRange(result.ValidationErrors.Select(e => e.ErrorMessage));
+                return;
+            case ResultStatus.Forbidden:
+                Navigation.NavigateTo("/signin");
+                return;
+            default:
+                _error = "The administrator could not be created.";
+                return;
+        }
+    }
+
+    private async Task SignInNewAdminAsync()
+    {
+        LocalUser? user = await Users.FindByNameAsync(Account.UserName.Trim());
+        if (user is null)
+        {
+            Navigation.NavigateTo("/signin");
+            return;
+        }
+
+        AuthenticatedUser signedIn = new(
+            user.Id.ToString(),
+            user.UserName!,
+            user.DisplayName,
+            SignInMethod.Local,
+            user.Role,
+            await Users.GetSecurityStampAsync(user)
+        );
+        string sessionId = SessionClaims.NewSessionId();
+        Activity.Touch(sessionId); // the sign-in is the first activity of the session
+        await HttpContext.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            SessionClaims.ToPrincipal(
+                signedIn,
+                sessionId,
+                Time.GetUtcNow(),
+                CookieAuthenticationDefaults.AuthenticationScheme
+            )
+        );
+        Navigation.NavigateTo("/");
+    }
+
+    private sealed class CodeModel
+    {
+        [Required(ErrorMessage = "Enter the setup code.")]
+        public string SetupCode { get; set; } = string.Empty;
+    }
+
+    private sealed class AccountModel
+    {
+        public string SetupCode { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Enter a user name.")]
+        public string UserName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Enter a display name.")]
+        public string DisplayName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Enter a password.")]
+        public string Password { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Repeat the password.")]
+        [Compare(nameof(Password), ErrorMessage = "The passwords do not match.")]
+        public string RepeatPassword { get; set; } = string.Empty;
+    }
+}

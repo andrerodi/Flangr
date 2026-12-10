@@ -1,0 +1,67 @@
+using AndRod.Flangr.Application.DataSources;
+using AndRod.Flangr.Domain.DataSources;
+using AndRod.Flangr.Domain.DataSources.OpcUa;
+using Ardalis.Result;
+using NSubstitute;
+
+namespace AndRod.Flangr.Application.Tests.DataSources;
+
+public class DataSourceConnectorProviderTests
+{
+    private readonly OpcUaDataSource _source = OpcUaDataSource.Create("Line 1");
+
+    [Fact]
+    public void Create_UsesTheFactoryThatSupportsTheSource()
+    {
+        IDataSourceConnector connector = Substitute.For<IDataSourceConnector>();
+        IDataSourceConnectorFactory unsupported = Factory(canCreate: false);
+        IDataSourceConnectorFactory supported = Factory(canCreate: true, connector);
+
+        Result<IDataSourceConnector> result = new DataSourceConnectorProvider([unsupported, supported]).Create(_source);
+
+        Assert.True(result.IsSuccess);
+        Assert.Same(connector, result.Value);
+        unsupported.DidNotReceive().Create(Arg.Any<DataSource>());
+    }
+
+    [Fact]
+    public void Create_WithoutMatchingFactory_ReturnsError()
+    {
+        Result<IDataSourceConnector> result = new DataSourceConnectorProvider([Factory(canCreate: false)]).Create(
+            _source
+        );
+
+        Assert.Equal(ResultStatus.Error, result.Status);
+        Assert.Contains(nameof(OpcUaDataSource), result.Errors.Single());
+    }
+
+    [Fact]
+    public void Create_WhenTheFactoryThrows_ReturnsErrorWithTheReason()
+    {
+        IDataSourceConnectorFactory factory = Factory(canCreate: true);
+        factory.Create(Arg.Any<DataSource>()).Returns(_ => throw new InvalidOperationException("No settings."));
+
+        Result<IDataSourceConnector> result = new DataSourceConnectorProvider([factory]).Create(_source);
+
+        Assert.Equal(ResultStatus.Error, result.Status);
+        Assert.Contains("No settings.", result.Errors.Single());
+        Assert.Contains("Line 1", result.Errors.Single());
+    }
+
+    [Fact]
+    public void Create_WhenTheFactoryIsCancelled_LetsTheCancellationThrough()
+    {
+        IDataSourceConnectorFactory factory = Factory(canCreate: true);
+        factory.Create(Arg.Any<DataSource>()).Returns(_ => throw new OperationCanceledException());
+
+        Assert.Throws<OperationCanceledException>(() => new DataSourceConnectorProvider([factory]).Create(_source));
+    }
+
+    private static IDataSourceConnectorFactory Factory(bool canCreate, IDataSourceConnector? connector = null)
+    {
+        IDataSourceConnectorFactory factory = Substitute.For<IDataSourceConnectorFactory>();
+        factory.CanCreate(Arg.Any<DataSource>()).Returns(canCreate);
+        factory.Create(Arg.Any<DataSource>()).Returns(connector ?? Substitute.For<IDataSourceConnector>());
+        return factory;
+    }
+}

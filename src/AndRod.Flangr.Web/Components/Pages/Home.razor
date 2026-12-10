@@ -1,0 +1,42 @@
+@page "/"
+@inherits PartnerHealthComponentBase
+
+<PageTitle>Overview · Flangr</PageTitle>
+
+@{
+    bool loading = HealthChecker.LastCheckedAt is null;
+}
+
+<MudStack Row AlignItems="AlignItems.Center" Class="mb-6" Wrap="Wrap.Wrap">
+    <PopTitle Icon="@Icons.Material.Filled.Dashboard" Kind="Flangr" Title="Overview" Large />
+    <MudSpacer />
+    @if (HealthChecker.LastCheckedAt is { } checkedAt)
+    {
+        <MudText Typo="Typo.caption" Color="Color.Secondary">Last checked at @checkedAt.ToLocalTime().ToString("HH:mm:ss")</MudText>
+    }
+    <CheckHealthButton />
+</MudStack>
+
+<MudGrid Spacing="4">
+    <MudItem xs="12" lg="6">
+        <PartnerHealthTable Title="Data sources" Accent="PopAccent.Source" Icon="@Icons.Material.Filled.Sensors"
+                            Partners="Sorted(PartnerKind.DataSource)" Loading="loading"
+                            EmptyText="No data sources yet." />
+    </MudItem>
+    <MudItem xs="12" lg="6">
+        <PartnerHealthTable Title="Data targets" Accent="PopAccent.Target" Icon="@Icons.Material.Filled.Podcasts"
+                            Partners="Sorted(PartnerKind.DataTarget)" Loading="loading"
+                            EmptyText="No data targets yet." />
+    </MudItem>
+</MudGrid>
+
+@code {
+    // Unavailable first, so problems are seen without scrolling.
+    private PartnerHealth[] Sorted(PartnerKind kind) =>
+    [
+        .. HealthChecker.Current
+            .Where(p => p.Kind == kind)
+            .OrderByDescending(p => p.Status != HealthStatus.Healthy)
+            .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase),
+    ];
+}

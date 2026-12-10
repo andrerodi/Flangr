@@ -1,0 +1,25 @@
+@inject NavigationManager Navigation
+
+@* An anonymous user goes to the sign-in and comes back; a signed-in user only lacks the role. *@
+@if (_signedIn)
+{
+    <MudAlert Severity="Severity.Warning" Class="my-6">You do not have access to this page.</MudAlert>
+}
+
+@code {
+    private bool _signedIn;
+
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        AuthenticationState state = AuthenticationState is null ? new(new()) : await AuthenticationState;
+        _signedIn = state.User.Identity?.IsAuthenticated == true;
+        if (!_signedIn)
+        {
+            string returnUrl = "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+            Navigation.NavigateTo($"/signin?returnUrl={Uri.EscapeDataString(returnUrl)}", forceLoad: true);
+        }
+    }
+}

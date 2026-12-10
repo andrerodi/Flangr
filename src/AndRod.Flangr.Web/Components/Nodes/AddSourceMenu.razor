@@ -1,0 +1,28 @@
+@using AndRod.Flangr.Application.DataSources.Plugin
+@inject DataSourceKinds Kinds
+
+@* The "+ Source" menu of the node board: OPC UA, then the kinds of the plugins that are on. *@
+
+<MudMenu Label="Source" StartIcon="@Icons.Material.Filled.Add" Size="Size.Small" Variant="Variant.Text"
+         Class="flow-add source">
+    <MudMenuItem Icon="@Icons.Material.Filled.Sensors" OnClick="OnOpcUa">OPC UA</MudMenuItem>
+    @foreach (DataSourceKind kind in PluginKinds())
+    {
+        <MudMenuItem Icon="@kind.Icon" OnClick="() => OnPlugin.InvokeAsync(kind)">@kind.DisplayName</MudMenuItem>
+    }
+</MudMenu>
+
+@code {
+    [Parameter]
+    public EventCallback OnOpcUa { get; set; }
+
+    /// <summary>A plugin kind was picked.</summary>
+    [Parameter]
+    public EventCallback<DataSourceKind> OnPlugin { get; set; }
+
+    // A kind that is off (e.g. no license) cannot get new sources.
+    private IEnumerable<DataSourceKind> PluginKinds() =>
+        Kinds
+            .All.Where(k => Kinds.StateOf(k.PluginType).IsOn)
+            .OrderBy(k => k.DisplayName, StringComparer.CurrentCulture);
+}

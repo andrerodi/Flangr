@@ -1,0 +1,61 @@
+@inherits LayoutComponentBase
+@inject IHostApplicationLifetime Lifetime
+
+<MudThemeProvider @ref="_themeProvider" @bind-IsDarkMode="_isDarkMode" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="0" Class="lg-appbar">
+        <span class="lg-brand">
+            <span class="lg-brand-mark"><MudIcon Icon="@Icons.Material.Filled.WorkspacePremium" Size="Size.Small" /></span>
+            <span class="lg-brand-name">AndRod</span>
+            <span class="lg-brand-suffix">License generator</span>
+        </span>
+        <MudSpacer />
+        <MudToggleIconButton @bind-Toggled="_isDarkMode" Icon="@Icons.Material.Filled.DarkMode"
+                             ToggledIcon="@Icons.Material.Filled.LightMode" Color="Color.Inherit"
+                             ToggledColor="Color.Inherit" />
+        <MudButton Variant="Variant.Text" Color="Color.Inherit" StartIcon="@Icons.Material.Filled.PowerSettingsNew"
+                   OnClick="QuitAsync">Quit</MudButton>
+    </MudAppBar>
+    <MudMainContent Class="pt-16">
+        <MudContainer MaxWidth="MaxWidth.Large" Class="my-8">
+            @if (_quit)
+            {
+                <div class="lg-panel lg-bye">
+                    <MudText Typo="Typo.h4">Stopped 👋</MudText>
+                    <MudText Class="mt-2">The license generator is closed. You can close this tab.</MudText>
+                </div>
+            }
+            else
+            {
+                @Body
+            }
+        </MudContainer>
+    </MudMainContent>
+</MudLayout>
+
+@code {
+    private bool _isDarkMode;
+    private bool _quit;
+    private MudThemeProvider _themeProvider = null!;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _isDarkMode = await _themeProvider.GetSystemDarkModeAsync();
+            StateHasChanged();
+        }
+    }
+
+    private async Task QuitAsync()
+    {
+        _quit = true;
+        StateHasChanged();
+        await Task.Delay(300);
+        Lifetime.StopApplication();
+    }
+}

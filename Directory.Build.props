@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <!-- The core version. Plugins are loaded only when built against the same major.minor. -->
+    <VersionPrefix>0.1.0</VersionPrefix>
+    <Company>AndRod</Company>
+    <Product>Flangr</Product>
+  </PropertyGroup>
+</Project>

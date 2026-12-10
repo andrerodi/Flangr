@@ -1,0 +1,358 @@
+@page "/settings/license"
+@attribute [Authorize(Policy = "Admin")]
+@using System.Text
+@using AndRod.Flangr.Application.Licensing
+@using AndRod.Flangr.Application.Licensing.GetLicenseOverview
+@using AndRod.Flangr.Application.Licensing.UploadLicense
+@using AndRod.Flangr.Domain.Licensing
+@using AndRod.Flangr.Web.Plugins
+@inject ScopedMediator Mediator
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject PluginCatalog Plugins
+
+<PageTitle>License · Flangr</PageTitle>
+
+<MudStack Row AlignItems="AlignItems.Center" Class="mb-6" Wrap="Wrap.Wrap">
+    <PopTitle Icon="@Icons.Material.Filled.VerifiedUser" Kind="Settings" Title="License" Large />
+    <MudSpacer />
+    <MudFileUpload T="IBrowserFile" @ref="_upload" Accept=".lic" FilesChanged="UploadAsync" Disabled="_uploading">
+        <CustomContent>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="pop-button" Disabled="_uploading"
+                       StartIcon="@Icons.Material.Filled.UploadFile" OnClick="@(() => context.OpenFilePickerAsync())">
+                @(_uploading ? "Checking…" : "Upload license file")
+            </MudButton>
+        </CustomContent>
+    </MudFileUpload>
+</MudStack>
+
+<ErrorList Messages="_uploadErrors" />
+<ErrorList Messages="_loadErrors" />
+
+@if (_overview is null)
+{
+    @if (_loadErrors is null)
+    {
+        <MudProgressLinear Indeterminate Color="Color.Primary" Rounded Class="my-6" />
+    }
+}
+else
+{
+    LicenseInfo license = _overview.License;
+    StatusLook look = Look(license);
+    bool applies = license.Status == LicenseStatus.Valid;
+    // Licensed names this version does not know (e.g. a newer Pro plugin's); listed by their raw name.
+    List<string> unknown = [.. license.Features.Where(f => LicenseFeatures.Find(f) is null).Order(StringComparer.OrdinalIgnoreCase)];
+
+    <MudGrid Spacing="4">
+        @* ------------------------------------------------------------ license *@
+        <MudItem xs="12" md="6">
+            <div class="pop-panel license-status" style="--pop-accent: @look.Tone.CssVar()">
+                <div class="license-hero">
+                    <div class="license-hero-icon"><MudIcon Icon="@look.Icon" Size="Size.Large" /></div>
+                    <div class="license-hero-text">
+                        <div class="license-hero-kind">@(license.Status == LicenseStatus.None ? "Edition" : "Pro license")</div>
+                        <div class="license-hero-title">@look.Title</div>
+                        @if (look.Chip is { } chip)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="@look.Tone" Variant="Variant.Filled"
+                                     Icon="@look.Icon" Class="ma-0 mt-1">@chip</MudChip>
+                        }
+                    </div>
+                </div>
+
+                @if (license.Status == LicenseStatus.None)
+                {
+                    <div class="license-free">
+                        This gateway is free and unlimited. A Pro license adds the Pro features below.
+                    </div>
+                }
+                else if (applies && license.UpdatesUntil is { } until)
+                {
+                    <div class="license-updates">
+                        <MudIcon Icon="@Icons.Material.Filled.Update" Size="Size.Small" />
+                        <span>Pro updates included until <b>@LicenseFormat.LongDay(until)</b></span>
+                    </div>
+                    @if (_overview.UpdatesEnded)
+                    {
+                        <MudAlert Severity="Severity.Info" Variant="Variant.Text" Dense Class="mb-4">
+                            Update period ended on @LicenseFormat.LongDay(until). Pro plugins released until then keep
+                            working; newer ones need a renewed license.
+                        </MudAlert>
+                    }
+                }
+                else if (!applies && license.Reason is not null)
+                {
+                    <MudAlert Severity="Severity.Error" Variant="Variant.Text" Dense Class="mb-4">
+                        @license.Reason
+                    </MudAlert>
+                }
+
+                <dl class="license-facts">
+                    <dt>Installation ID</dt>
+                    <dd class="license-installation">
+                        <code>@license.InstallationId.Value</code>
+                        <MudTooltip Text="Copy">
+                            <MudIconButton Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small" aria-label="Copy installation ID"
+                                           OnClick="() => CopyAsync(license.InstallationId.Value.ToString())" />
+                        </MudTooltip>
+                    </dd>
+                </dl>
+                <div class="license-hint">
+                    Send the installation ID to your vendor to get a license file for this installation.
+                </div>
+            </div>
+        </MudItem>
+
+        @* ------------------------------------------------------------ features *@
+        <MudItem xs="12" md="6">
+            <div class="pop-panel license-features" style="--pop-accent: var(--mud-palette-primary)">
+                <div class="license-features-head">
+                    <MudIcon Icon="@Icons.Material.Filled.AutoAwesome" Size="Size.Small" />
+                    <span>Pro features</span>
+                </div>
+                <ul class="license-feature-list">
+                    @foreach (LicenseFeatureInfo feature in LicenseFeatures.All)
+                    {
+                        FeatureLook row = FeatureRow(license, feature.Name, feature.Available);
+                        <li class="license-feature" style="--license-feature-tone: @row.Tone.CssVar()">
+                            <span class="license-feature-icon"><MudIcon Icon="@IconOf(feature.Name)" Size="Size.Small" /></span>
+                            <span class="license-feature-name">@feature.DisplayName</span>
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@row.Tone" Icon="@row.Icon"
+                                     Class="ma-0">@row.Label</MudChip>
+                        </li>
+                    }
+                    @foreach (string name in unknown)
+                    {
+                        FeatureLook row = FeatureRow(license, name, available: true);
+                        <li class="license-feature" style="--license-feature-tone: @row.Tone.CssVar()">
+                            <span class="license-feature-icon"><MudIcon Icon="@Icons.Material.Filled.Extension" Size="Size.Small" /></span>
+                            <span class="license-feature-name">
+                                @name
+                                <span class="license-feature-caption">For a Pro plugin newer than this version</span>
+                            </span>
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@row.Tone" Icon="@row.Icon"
+                                     Class="ma-0">@row.Label</MudChip>
+                        </li>
+                    }
+                </ul>
+            </div>
+        </MudItem>
+
+        @* ------------------------------------------------------------ plugins *@
+        <MudItem xs="12">
+            <div class="pop-panel license-plugins" style="--pop-accent: var(--mud-palette-info)">
+                <div class="license-features-head">
+                    <MudIcon Icon="@Icons.Material.Filled.Extension" Size="Size.Small" />
+                    <span>Plugins</span>
+                    @if (_plugins.Count > 0)
+                    {
+                        <span class="license-plugins-count">@_plugins.Count</span>
+                    }
+                </div>
+                @if (_plugins.Count == 0)
+                {
+                    <div class="license-plugins-empty">
+                        <MudIcon Icon="@Icons.Material.Filled.ExtensionOff" />
+                        <span>No plugins installed.</span>
+                    </div>
+                }
+                else
+                {
+                    <ul class="license-feature-list license-plugin-list">
+                        @foreach (PluginEntry plugin in _plugins)
+                        {
+                            PluginLook row = PluginRow(plugin);
+                            <li class="license-feature" style="--license-feature-tone: @row.Tone.CssVar()">
+                                <span class="license-feature-icon"><MudIcon Icon="@row.Icon" Size="Size.Small" /></span>
+                                <span class="license-feature-name">
+                                    @row.Title
+                                    <span class="license-feature-caption">@row.Caption</span>
+                                </span>
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@row.Tone"
+                                         Icon="@row.ChipIcon" Class="ma-0">@plugin.State</MudChip>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    // A license file is a few hundred bytes; anything this large is something else.
+    private const long MaxLicenseBytes = 64 * 1024;
+
+    private LicenseOverview? _overview;
+    private IReadOnlyList<string>? _loadErrors;
+    private IReadOnlyList<string>? _uploadErrors;
+    private bool _uploading;
+    private MudFileUpload<IBrowserFile>? _upload;
+    private IReadOnlyList<PluginEntry> _plugins = [];
+
+    protected override Task OnInitializedAsync()
+    {
+        _plugins = Plugins.Entries;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        Result<LicenseOverview> result = await Mediator.QueryAsync(new GetLicenseOverviewQuery());
+        if (result.IsSuccess)
+        {
+            _overview = result.Value;
+            _loadErrors = null;
+        }
+        else
+        {
+            _loadErrors = ResultMessages.Of(result);
+        }
+    }
+
+    private async Task UploadAsync(IBrowserFile? file)
+    {
+        if (file is null)
+        {
+            return;
+        }
+
+        _uploadErrors = null;
+        if (file.Size > MaxLicenseBytes)
+        {
+            _uploadErrors = [$"{file.Name} is larger than 64 KB, so it is not a license file. The current license stays."];
+            await ClearUploadAsync();
+            return;
+        }
+
+        _uploading = true;
+        try
+        {
+            string text;
+            await using (Stream stream = file.OpenReadStream(MaxLicenseBytes))
+            using (StreamReader reader = new(stream, Encoding.UTF8))
+            {
+                text = await reader.ReadToEndAsync();
+            }
+
+            Result<LicenseInfo> result = await Mediator.SendAsync(new UploadLicenseCommand(text));
+            if (result.IsSuccess)
+            {
+                string installed = result.Value.Customer is { } customer
+                    ? $"License for {customer} installed."
+                    : "License installed.";
+                Snackbar.Add(
+                    result.Value.Features.Count == 0 ? $"{installed} It unlocks no Pro features." : installed,
+                    Severity.Success
+                );
+                await LoadAsync();
+            }
+            else
+            {
+                // The stored license is untouched, so the page keeps showing it.
+                _uploadErrors = [.. ResultMessages.Of(result).Select(m => $"{file.Name} was not installed: {m}")];
+            }
+        }
+        catch (IOException ex)
+        {
+            _uploadErrors = [$"{file.Name} could not be read: {ex.Message}"];
+        }
+        finally
+        {
+            _uploading = false;
+            await ClearUploadAsync();
+        }
+    }
+
+    // So the same file can be picked again, e.g. after fixing it.
+    private async Task ClearUploadAsync()
+    {
+        if (_upload is not null)
+        {
+            await _upload.ClearAsync();
+        }
+    }
+
+    private async Task CopyAsync(string text)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+            Snackbar.Add("Copied.", Severity.Success);
+        }
+        catch (JSException)
+        {
+            Snackbar.Add("Copying is not available here. Select the text and copy it.", Severity.Warning);
+        }
+    }
+
+    private sealed record StatusLook(string Title, string? Chip, string Icon, Color Tone);
+
+    private static StatusLook Look(LicenseInfo license) =>
+        license.Status switch
+        {
+            LicenseStatus.None => new("Free", null, Icons.Material.Filled.Redeem, Color.Primary),
+            LicenseStatus.Valid => new(
+                license.Customer ?? "Licensed",
+                "Valid",
+                Icons.Material.Filled.VerifiedUser,
+                Color.Success
+            ),
+            LicenseStatus.WrongInstallation => new(
+                license.Customer ?? "License",
+                "Wrong installation",
+                Icons.Material.Filled.GppBad,
+                Color.Error
+            ),
+            _ => new(license.Customer ?? "License", "Invalid", Icons.Material.Filled.GppBad, Color.Error),
+        };
+
+    private sealed record FeatureLook(string Label, string Icon, Color Tone);
+
+    private static FeatureLook FeatureRow(LicenseInfo license, string feature, bool available)
+    {
+        if (!available)
+        {
+            return new("Coming later", Icons.Material.Filled.Schedule, Color.Default);
+        }
+
+        if (license.Features.Contains(feature))
+        {
+            // In the file, but a license that does not apply unlocks nothing.
+            return license.Status == LicenseStatus.Valid
+                ? new("Unlocked", Icons.Material.Filled.LockOpen, Color.Success)
+                : new("Not unlocked", Icons.Material.Filled.Lock, Color.Default);
+        }
+
+        return new("Not in license", Icons.Material.Filled.Lock, Color.Default);
+    }
+
+    private sealed record PluginLook(string Title, string Caption, string Icon, string ChipIcon, Color Tone);
+
+    // A running plugin by its own name; one that does not run by its folder, with why.
+    private static PluginLook PluginRow(PluginEntry plugin) =>
+        plugin.State == PluginState.Running
+            ? new(
+                plugin.Name ?? plugin.Folder,
+                plugin.BuiltFor is { } v ? $"built for gateway {v.Major}.{v.Minor}" : plugin.Folder,
+                Icons.Material.Filled.Extension,
+                Icons.Material.Filled.CheckCircle,
+                Color.Success
+            )
+            : new(
+                plugin.Folder,
+                plugin.Problem ?? "",
+                Icons.Material.Filled.ExtensionOff,
+                Icons.Material.Filled.WarningAmber,
+                Color.Warning
+            );
+
+    private static string IconOf(string feature) =>
+        feature switch
+        {
+            LicenseFeatures.EnterpriseSignIn => Icons.Material.Filled.Badge,
+            LicenseFeatures.Audit => Icons.Material.Filled.History,
+            _ => Icons.Material.Filled.Extension,
+        };
+}

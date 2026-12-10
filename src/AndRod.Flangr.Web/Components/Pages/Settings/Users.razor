@@ -1,0 +1,128 @@
+@page "/settings/users"
+@attribute [Authorize(Policy = "Admin")]
+@using AndRod.Flangr.Application.Users.DeleteLocalUser
+@using AndRod.Flangr.Domain.Security
+@using AndRod.Flangr.Application.Users.GetLocalUsers
+@using AndRod.Flangr.Web.Components.Settings
+@inject ScopedMediator Mediator
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Users · Flangr</PageTitle>
+
+<MudStack Row AlignItems="AlignItems.Center" Class="mb-6" Wrap="Wrap.Wrap">
+    <PopTitle Icon="@Icons.Material.Filled.Group" Kind="Settings" Title="Users" Large />
+    <MudSpacer />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="pop-button"
+               StartIcon="@Icons.Material.Filled.PersonAdd" OnClick="() => EditAsync(null)">New user</MudButton>
+</MudStack>
+
+<div class="@($"pop-panel {PopAccent.Route.Class()}")">
+    <ErrorList Messages="_errors" />
+    <MudTable Items="_users" Dense Hover Elevation="0" T="LocalUserRow" Loading="_loading">
+        <HeaderContent>
+            <MudTh>User name</MudTh>
+            <MudTh>Display name</MudTh>
+            <MudTh>Role</MudTh>
+            <MudTh>Enabled</MudTh>
+            <MudTh>Locked</MudTh>
+            <MudTh></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="User name"><b>@context.UserName</b></MudTd>
+            <MudTd DataLabel="Display name">@context.DisplayName</MudTd>
+            <MudTd DataLabel="Role">
+                <MudChip T="string" Size="Size.Small" Color="@RoleColor(context.Role)" Variant="Variant.Filled">@context.Role</MudChip>
+            </MudTd>
+            <MudTd DataLabel="Enabled">
+                <MudIcon Icon="@(context.IsEnabled ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Cancel)"
+                         Color="@(context.IsEnabled ? Color.Success : Color.Default)" Size="Size.Small" />
+            </MudTd>
+            <MudTd DataLabel="Locked">
+                @if (context.IsLockedOut)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Lock">Locked</MudChip>
+                }
+            </MudTd>
+            <MudTd Style="text-align:right; white-space:nowrap">
+                <MudTooltip Text="Edit">
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="Edit"
+                                   OnClick="() => EditAsync(context)" />
+                </MudTooltip>
+                <MudTooltip Text="Reset password">
+                    <MudIconButton Icon="@Icons.Material.Filled.LockReset" Size="Size.Small" aria-label="Reset password"
+                                   OnClick="() => ResetAsync(context)" />
+                </MudTooltip>
+                <MudTooltip Text="Delete">
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                   aria-label="Delete" OnClick="() => DeleteAsync(context)" />
+                </MudTooltip>
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText Color="Color.Secondary">@(_loading ? "Loading…" : "No local accounts.")</MudText>
+        </NoRecordsContent>
+    </MudTable>
+</div>
+
+@code {
+    private IReadOnlyList<LocalUserRow> _users = [];
+    private IReadOnlyList<string>? _errors;
+    private bool _loading = true;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private static Color RoleColor(Role role) =>
+        role switch
+        {
+            Role.Admin => Color.Primary,
+            Role.Engineer => Color.Info,
+            _ => Color.Default,
+        };
+
+    private async Task LoadAsync()
+    {
+        Result<IReadOnlyList<LocalUserRow>> result = await Mediator.QueryAsync(new GetLocalUsersQuery());
+        if (result.IsSuccess)
+        {
+            _users = result.Value;
+            _errors = null;
+        }
+        else
+        {
+            _errors = ResultMessages.Of(result);
+        }
+
+        _loading = false;
+    }
+
+    private async Task EditAsync(LocalUserRow? user)
+    {
+        DialogParameters<LocalUserDialog> parameters = new() { { x => x.User, user } };
+
+        if (await DialogService.ShowAndWaitAsync(user is null ? "New user" : $"Edit {user.UserName}", parameters))
+        {
+            Snackbar.Add(user is null ? "User created." : "User saved.", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private async Task ResetAsync(LocalUserRow user)
+    {
+        DialogParameters<ResetPasswordDialog> parameters = new() { { x => x.Id, user.Id }, { x => x.UserName, user.UserName } };
+
+        if (await DialogService.ShowAndWaitAsync("Reset password", parameters, MaxWidth.ExtraSmall))
+        {
+            Snackbar.Add($"Password of {user.UserName} reset.", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private async Task DeleteAsync(LocalUserRow user)
+    {
+        if (await DialogService.ConfirmDeleteAsync("user", user.UserName, () => Mediator.SendAsync(new DeleteLocalUserCommand(user.Id))))
+        {
+            await LoadAsync();
+        }
+    }
+}

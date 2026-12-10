@@ -1,0 +1,23 @@
+@using Microsoft.AspNetCore.Components.Authorization
+@using AndRod.Flangr.Plugins
+@using AndRod.Flangr.Web.Plugins
+@inject IEnumerable<SettingsNavItem> PluginItems
+@inject PluginCatalog Plugins
+
+<MudNavMenu Bordered="true" Rounded="true" Class="d-flex flex-column flex-grow-1">
+    <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard">Overview</MudNavLink>
+    <MudNavLink Href="nodes" Icon="@Icons.Material.Filled.Hub">Nodes</MudNavLink>
+    <MudSpacer />
+    <MudNavLink Href="system" Icon="@Icons.Material.Filled.Memory">System</MudNavLink>
+    <AuthorizeView Policy="Admin">
+        <MudNavGroup Title="Settings" Icon="@Icons.Material.Filled.Settings" Expanded="true">
+            <MudNavLink Href="settings/users" Icon="@Icons.Material.Filled.Group">Users</MudNavLink>
+            <MudNavLink Href="settings/sign-in" Icon="@Icons.Material.Filled.Login">Sign-in</MudNavLink>
+            @foreach (SettingsNavItem item in PluginItems.Where(Plugins.IsShown))
+            {
+                <MudNavLink Href="@item.Href" Icon="@item.Icon">@item.Title</MudNavLink>
+            }
+            <MudNavLink Href="settings/license" Icon="@Icons.Material.Filled.VerifiedUser">License</MudNavLink>
+        </MudNavGroup>
+    </AuthorizeView>
+</MudNavMenu>

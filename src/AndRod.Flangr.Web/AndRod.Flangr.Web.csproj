@@ -1,0 +1,41 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <UserSecretsId>5124ab42-21b4-4fc0-a5ad-0496450e1bd6</UserSecretsId>
+    <!-- Workstation GC: a long-running edge gateway, not a high-throughput web server.
+         Server GC keeps a large heap per core and collects rarely, which inflates RSS. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MudBlazor" Version="9.14.0" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.EntityFrameworkCore" Version="1.21.0-beta.2" />
+    <PackageReference Include="Z.Blazor.Diagrams" Version="3.0.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AndRod.Flangr.Base\AndRod.Flangr.Base.csproj" />
+    <ProjectReference Include="..\AndRod.Flangr.Domain\AndRod.Flangr.Domain.csproj" />
+    <ProjectReference Include="..\AndRod.Flangr.Application\AndRod.Flangr.Application.csproj" />
+    <ProjectReference Include="..\AndRod.Flangr.Infrastructure\AndRod.Flangr.Infrastructure.csproj" />
+    <ProjectReference Include="..\AndRod.Flangr.Infrastructure.OpcUa\AndRod.Flangr.Infrastructure.OpcUa.csproj" />
+    <ProjectReference Include="..\AndRod.Flangr.Infrastructure.Mqtt\AndRod.Flangr.Infrastructure.Mqtt.csproj" />
+    <ProjectReference Include="..\AndRod.Flangr.Plugins\AndRod.Flangr.Plugins.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AndRod.Flangr.Web.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The licenses of shipped third-party components go with the product. -->
+    <None Include="..\..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,208 @@
+@using AndRod.Flangr.Application.DataTargets.Mqtt.CreateMqttDataTarget
+@using AndRod.Flangr.Application.DataTargets.Mqtt.GetMqttDataTarget
+@using AndRod.Flangr.Application.DataTargets.Mqtt.UpdateMqttDataTarget
+@using AndRod.Flangr.Domain.DataPoints
+@using AndRod.Flangr.Domain.DataTargets
+@using AndRod.Flangr.Domain.DataTargets.Mqtt
+@inherits EditDialogBase
+@inject ScopedMediator Mediator
+
+@* Creates or edits an MQTT data target, including the levels its topics are composed of and the minimum quality. *@
+
+<EditDialogFrame Accent="PopAccent.Target" Icon="@Icons.Material.Filled.Podcasts" Kind="MQTT target"
+                 Loading="IsLoading" Saving="IsSaving" Errors="Errors" OnSave="SaveAsync">
+    <DialogSection Title="Connection" Icon="@Icons.Material.Filled.Lan">
+        <MudTextField @bind-Value="_name" Label="Name" Required Immediate />
+        <MudTextField @bind-Value="_brokerUrl" Label="Broker URL" Required Immediate
+                      Placeholder="mqtt://broker:1883" HelperText="mqtt:// or mqtts:// (TLS)" />
+    </DialogSection>
+    <DialogSection Title="Topic" Icon="@Icons.Material.Filled.Tag">
+        @LevelsEditor(_levels, allowEmpty: false)
+        <MudText Typo="Typo.body2">
+            Publishes to <code>@Preview(_levels)</code>
+        </MudText>
+    </DialogSection>
+    <DialogSection Title="Quality" Icon="@Icons.Material.Filled.FilterAlt">
+        <MudSelect T="DataQuality" @bind-Value="_minimumQuality" Label="Minimum quality" Dense
+                   Style="max-width: 20rem"
+                   HelperText="Values of a worse quality are not published to the topic above.">
+            <MudSelectItem Value="DataQuality.Good">Good only</MudSelectItem>
+            <MudSelectItem Value="DataQuality.Uncertain">Good and uncertain</MudSelectItem>
+            <MudSelectItem Value="DataQuality.Bad">All values</MudSelectItem>
+        </MudSelect>
+
+        @if (_minimumQuality != DataQuality.Bad)
+        {
+            <MudText Typo="Typo.subtitle2" Class="mt-2">Topic for rejected values</MudText>
+            @LevelsEditor(_rejectedLevels, allowEmpty: true)
+            <MudText Typo="Typo.body2">
+                @if (_rejectedLevels.Count == 0)
+                {
+                    <text>Rejected values are dropped.</text>
+                }
+                else
+                {
+                    <text>Rejected values are published to <code>@Preview(_rejectedLevels)</code></text>
+                }
+            </MudText>
+        }
+    </DialogSection>
+</EditDialogFrame>
+
+@code {
+    /// <summary>The data target to edit; <c>null</c> to create one.</summary>
+    [Parameter]
+    public DataTargetId? Id { get; set; }
+
+    private long _version;
+    private string _name = "";
+    private string _brokerUrl = "";
+
+    private List<TopicLevelRow> _levels =
+    [
+        new() { Kind = MqttTopicLevelKind.Text, Text = "flangr" },
+        new() { Kind = MqttTopicLevelKind.SourceName },
+        new() { Kind = MqttTopicLevelKind.VariableName },
+    ];
+
+    private DataQuality _minimumQuality = DataQuality.Good;
+
+    /// <summary>Empty to drop rejected values.</summary>
+    private List<TopicLevelRow> _rejectedLevels = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id is { } id)
+        {
+            Result<MqttDataTargetDetails> details = await Mediator.QueryAsync(new GetMqttDataTargetQuery(id));
+
+            if (details.IsSuccess)
+            {
+                MqttDataTargetDetails target = details.Value;
+                _version = target.Version;
+                _name = target.Name;
+                _brokerUrl = target.BrokerUrl;
+                _levels = ToRows(target.TopicLevels);
+                _minimumQuality = target.MinimumQuality;
+                _rejectedLevels = ToRows(target.RejectedTopicLevels);
+            }
+            else
+            {
+                Errors = ResultMessages.Of(details);
+            }
+        }
+
+        IsLoading = false;
+    }
+
+    /// <summary>The kinds as offered, the readable names first.</summary>
+    private static readonly MqttTopicLevelKind[] KindOrder =
+    [
+        MqttTopicLevelKind.Text,
+        MqttTopicLevelKind.VariableName,
+        MqttTopicLevelKind.SourceName,
+        MqttTopicLevelKind.Path,
+        MqttTopicLevelKind.VariableId,
+        MqttTopicLevelKind.SourceId,
+    ];
+
+    private static string KindText(MqttTopicLevelKind kind) =>
+        kind switch
+        {
+            MqttTopicLevelKind.Text => "Text",
+            MqttTopicLevelKind.VariableName => "Variable name",
+            MqttTopicLevelKind.SourceName => "Data source name",
+            MqttTopicLevelKind.SourceId => "Data source id",
+            MqttTopicLevelKind.VariableId => "Variable id",
+            MqttTopicLevelKind.Path => "Variable path",
+            _ => kind.ToString(),
+        };
+
+    /// <summary>The editor for one list of topic levels; the rejected values' topic may be empty.</summary>
+    /// <remarks>
+    /// A <see cref="RenderFragment"/>, not markup written into the caller: each one gets its own region in the
+    /// render tree, so the two editors' identical sequence numbers do not confuse the diff when a list changes.
+    /// </remarks>
+    private RenderFragment LevelsEditor(List<TopicLevelRow> levels, bool allowEmpty) => __builder =>
+    {
+        @for (int i = 0; i < levels.Count; i++)
+        {
+            int index = i;
+            TopicLevelRow level = levels[index];
+
+            <MudStack @key="level" Row AlignItems="AlignItems.Center" Spacing="2">
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Style="width: 1.5rem">@(index + 1)</MudText>
+                <MudSelect T="MqttTopicLevelKind" @bind-Value="level.Kind" Label="Level" Dense
+                           Style="max-width: 14rem">
+                    @foreach (MqttTopicLevelKind kind in KindOrder)
+                    {
+                        <MudSelectItem Value="kind">@KindText(kind)</MudSelectItem>
+                    }
+                </MudSelect>
+                @if (level.Kind == MqttTopicLevelKind.Text)
+                {
+                    <MudTextField @bind-Value="level.Text" Label="Text" Immediate Margin="Margin.Dense" />
+                }
+                else
+                {
+                    <MudSpacer />
+                }
+                <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small"
+                               Disabled="index == 0" OnClick="() => Move(levels, index, -1)" />
+                <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small"
+                               Disabled="index == levels.Count - 1" OnClick="() => Move(levels, index, 1)" />
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" Color="Color.Error"
+                               Disabled="!allowEmpty && levels.Count == 1" OnClick="() => levels.RemoveAt(index)" />
+            </MudStack>
+        }
+        <div>
+            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Add" OnClick="() => AddLevel(levels)">
+                Add level
+            </MudButton>
+        </div>
+    };
+
+    private static void AddLevel(List<TopicLevelRow> levels) =>
+        levels.Add(new TopicLevelRow { Kind = MqttTopicLevelKind.VariableName });
+
+    private static void Move(List<TopicLevelRow> levels, int index, int offset)
+    {
+        (levels[index], levels[index + offset]) = (levels[index + offset], levels[index]);
+    }
+
+    private static List<TopicLevelRow> ToRows(IEnumerable<MqttTopicLevel> levels) =>
+        [.. levels.Select(l => new TopicLevelRow { Kind = l.Kind, Text = l.Text ?? "" })];
+
+    private static IReadOnlyList<MqttTopicLevel> ToLevels(List<TopicLevelRow> levels) =>
+        [.. levels.Select(l => MqttTopicLevel.Create(l.Kind, l.Text))];
+
+    private static string Preview(List<TopicLevelRow> levels) =>
+        string.Join(MqttDataTargetConfiguration.TopicLevelSeparator, ToLevels(levels));
+
+    /// <summary>Not kept when every value is published, since none is rejected then.</summary>
+    private IReadOnlyList<MqttTopicLevel> RejectedLevels() =>
+        _minimumQuality == DataQuality.Bad ? [] : ToLevels(_rejectedLevels);
+
+    private Task SaveAsync() =>
+        SaveAndCloseAsync(async () =>
+        {
+            if (Id is { } id)
+            {
+                return await Mediator.SendAsync(
+                    new UpdateMqttDataTargetCommand(
+                        id, _version, _name, _brokerUrl, ToLevels(_levels), _minimumQuality, RejectedLevels()
+                    )
+                );
+            }
+
+            return await Mediator.SendAsync(
+                new CreateMqttDataTargetCommand(_name, _brokerUrl, ToLevels(_levels), _minimumQuality, RejectedLevels())
+            );
+        });
+
+    private sealed class TopicLevelRow
+    {
+        public MqttTopicLevelKind Kind { get; set; }
+        public string Text { get; set; } = "";
+    }
+}

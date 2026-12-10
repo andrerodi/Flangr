@@ -1,0 +1,348 @@
+@page "/"
+@inject LicenseDesk Desk
+@inject DeskSettings Settings
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@using AndRod.Flangr.Domain.Licensing
+
+<PageTitle>License generator</PageTitle>
+
+<div class="lg-hero">
+    <MudText Typo="Typo.h3" Class="lg-hero-title">Make a license</MudText>
+    <MudText Class="lg-muted">
+        Fill in the customer, pick the Pro features, type your passphrase: the signed <code>.lic</code> file lands in your
+        downloads. Nothing leaves this computer.
+    </MudText>
+</div>
+
+@* ---------------------------------------------------------------- key folder *@
+<div class="lg-panel mb-6">
+    <div class="lg-section-title"><MudIcon Icon="@Icons.Material.Filled.FolderSpecial" Size="Size.Small" /> Key folder</div>
+    <MudGrid Spacing="2" Class="align-center">
+        <MudItem xs="12" md="8">
+            <MudTextField T="string" Value="_keyFolder" ValueChanged="KeyFolderChanged" DebounceInterval="300"
+                          Variant="Variant.Outlined" Placeholder="/run/media/you/usb-stick/license-keys"
+                          HelperText="The folder with private.key and public.key, e.g. on your USB stick. Remembered for next time."
+                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Folder" />
+        </MudItem>
+        <MudItem xs="12" md="4" Class="d-flex flex-wrap gap-2">
+            <MudChip T="string" Variant="Variant.Text" Color="@(_keys.HasPrivateKey ? Color.Success : Color.Default)"
+                     Icon="@(_keys.HasPrivateKey ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.RadioButtonUnchecked)">
+                private.key
+            </MudChip>
+            <MudChip T="string" Variant="Variant.Text" Color="@(_keys.PublicKey is not null ? Color.Success : Color.Default)"
+                     Icon="@(_keys.PublicKey is not null ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.RadioButtonUnchecked)">
+                public.key
+            </MudChip>
+        </MudItem>
+    </MudGrid>
+</div>
+
+<MudTabs @bind-ActivePanelIndex="_tab" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="pt-6"
+         Class="lg-tabs" Elevation="0">
+
+    @* ------------------------------------------------------------ new license *@
+    <MudTabPanel Text="New license" Icon="@Icons.Material.Filled.Verified">
+        @if (!_keys.HasPrivateKey)
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4">
+                Choose a key folder with a private.key first. No keys yet? Make them under
+                <MudLink OnClick="() => _tab = 1">Key pair</MudLink>.
+            </MudAlert>
+        }
+
+        <div class="lg-panel">
+            <MudForm @ref="_mudForm" Model="_form" Validation="@(Desk.Validator.ValidateValue)">
+                <div class="lg-section-title"><MudIcon Icon="@Icons.Material.Filled.Business" Size="Size.Small" /> Customer</div>
+                <MudGrid Spacing="3">
+                    <MudItem xs="12" md="6">
+                        <MudTextField @bind-Value="_form.Customer" For="@(() => _form.Customer)" Label="Customer name"
+                                      Variant="Variant.Outlined" Immediate="true" />
+                    </MudItem>
+                    <MudItem xs="12" md="6">
+                        <MudTextField @bind-Value="_form.Email" For="@(() => _form.Email)" Label="Email (optional)"
+                                      Variant="Variant.Outlined" InputType="InputType.Email" />
+                    </MudItem>
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="_form.InstallationId" For="@(() => _form.InstallationId)"
+                                      Label="Installation ID" Variant="Variant.Outlined" Class="lg-mono"
+                                      HelperText="The customer finds it in the app under Settings > License."
+                                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Fingerprint" />
+                    </MudItem>
+                </MudGrid>
+
+                <div class="lg-section-title mt-8"><MudIcon Icon="@Icons.Material.Filled.AutoAwesome" Size="Size.Small" /> Pro features</div>
+                <div class="lg-features">
+                    @foreach (LicenseFeatureInfo feature in LicenseFeatures.All)
+                    {
+                        bool on = feature.Available && _form.Features.Contains(feature.Name);
+                        <div class="lg-feature @(on ? "lg-feature-on" : "") @(feature.Available ? "" : "lg-feature-later")">
+                            <span class="lg-feature-icon"><MudIcon Icon="@IconOf(feature.Name)" Size="Size.Small" /></span>
+                            <div class="lg-feature-text">
+                                <div class="lg-feature-name">@feature.DisplayName</div>
+                                <div class="lg-feature-caption">@(feature.Available ? feature.Name : "Coming later")</div>
+                            </div>
+                            <MudCheckBox T="bool" Value="on" ValueChanged="@(v => ToggleFeature(feature.Name, v))"
+                                         Disabled="!feature.Available" Color="Color.Success"
+                                         aria-label="@feature.DisplayName" />
+                        </div>
+                    }
+                </div>
+                @if (_form.Features.Count == 0)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Error" Class="mt-2 d-block">Pick at least one Pro feature.</MudText>
+                }
+
+                <div class="lg-section-title mt-8"><MudIcon Icon="@Icons.Material.Filled.Update" Size="Size.Small" /> Updates included until</div>
+                <MudGrid Spacing="3" Class="align-center">
+                    <MudItem xs="12" md="5">
+                        <MudDatePicker @bind-Date="_form.UpdatesUntil" For="@(() => _form.UpdatesUntil)"
+                                       Label="Updates included until" Variant="Variant.Outlined" DateFormat="yyyy-MM-dd"
+                                       MinDate="DateTime.Today"
+                                       HelperText="Pro plugin versions built until the end of this day (UTC) keep working forever." />
+                    </MudItem>
+                    <MudItem xs="12" md="7" Class="d-flex flex-wrap gap-2">
+                        @foreach (int years in new[] { 1, 2, 3, 5 })
+                        {
+                            <MudChip T="int" Variant="Variant.Outlined" Color="Color.Primary"
+                                     OnClick="() => _form.UpdatesUntil = DateTime.Today.AddYears(years)">
+                                + @years @(years == 1 ? "year" : "years")
+                            </MudChip>
+                        }
+                    </MudItem>
+                </MudGrid>
+
+                <div class="lg-section-title mt-8"><MudIcon Icon="@Icons.Material.Filled.Lock" Size="Size.Small" /> Sign</div>
+                <MudGrid Spacing="3" Class="align-center">
+                    <MudItem xs="12" md="7">
+                        <MudTextField @bind-Value="_form.Passphrase" For="@(() => _form.Passphrase)"
+                                      Label="Passphrase of the private key" Variant="Variant.Outlined"
+                                      InputType="@(_showPassphrase ? InputType.Text : InputType.Password)"
+                                      Adornment="Adornment.End"
+                                      AdornmentIcon="@(_showPassphrase ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
+                                      OnAdornmentClick="() => _showPassphrase = !_showPassphrase"
+                                      OnKeyUp="SubmitOnEnterAsync" />
+                    </MudItem>
+                    <MudItem xs="12" md="5" Class="d-flex justify-end">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" Class="lg-button"
+                                   StartIcon="@Icons.Material.Filled.Draw" Disabled="@(_busy || !_keys.HasPrivateKey)"
+                                   OnClick="IssueAsync">
+                            Create license
+                        </MudButton>
+                    </MudItem>
+                </MudGrid>
+            </MudForm>
+
+            @if (_errors.Count > 0)
+            {
+                <MudAlert Severity="Severity.Error" Class="mt-6">
+                    @foreach (string error in _errors)
+                    {
+                        <div>@error</div>
+                    }
+                </MudAlert>
+            }
+        </div>
+
+        @if (_issued is not null)
+        {
+            <div class="lg-panel lg-done mt-6">
+                <div class="lg-done-head">
+                    <span class="lg-done-icon"><MudIcon Icon="@Icons.Material.Filled.TaskAlt" /></span>
+                    <div class="flex-grow-1">
+                        <div class="lg-kicker">License ready</div>
+                        <div class="lg-done-file">@_issued.FileName</div>
+                    </div>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Success" StartIcon="@Icons.Material.Filled.Download"
+                               OnClick="DownloadAsync">Download again</MudButton>
+                </div>
+                <div class="lg-facts">
+                    <div><span>Customer</span><b>@_issued.Customer</b></div>
+                    <div><span>Updates included until</span><b>@_issued.UpdatesUntil.ToString("yyyy-MM-dd")</b></div>
+                    <div>
+                        <span>Pro features</span>
+                        <b>@string.Join(", ", LicenseFeatures.All.Where(f => _issued.Features.Contains(f.Name)).Select(f => f.DisplayName))</b>
+                    </div>
+                </div>
+                <MudText Typo="Typo.body2" Class="lg-muted mt-4">
+                    Send the file to the customer; they upload it under Settings > License.
+                </MudText>
+            </div>
+        }
+    </MudTabPanel>
+
+    @* ------------------------------------------------------------ key pair *@
+    <MudTabPanel Text="Key pair" Icon="@Icons.Material.Filled.Key">
+        <div class="lg-panel">
+            @if (_keys.PublicKey is not null)
+            {
+                <div class="lg-section-title"><MudIcon Icon="@Icons.Material.Filled.Public" Size="Size.Small" /> Public key</div>
+                <MudText Class="lg-muted mb-3">
+                    Not secret: it goes into the app (<code>LicensePublicKey</code>) so it can check your licenses.
+                </MudText>
+                <pre class="lg-key">@_keys.PublicKey</pre>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.ContentCopy"
+                           Class="mt-3" OnClick="CopyPublicKeyAsync">Copy public key</MudButton>
+            }
+            else if (_keys.HasPrivateKey)
+            {
+                <MudAlert Severity="Severity.Warning">This folder has a private.key but no public.key.</MudAlert>
+            }
+            else
+            {
+                <div class="lg-section-title"><MudIcon Icon="@Icons.Material.Filled.VpnKey" Size="Size.Small" /> Make the key pair (once)</div>
+                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4">
+                    Whoever has private.key and its passphrase can make licenses. Keep both offline (e.g. an encrypted
+                    USB stick and a password manager), never in the repository or on a server. Lose them and all
+                    licenses have to be remade with a new key.
+                </MudAlert>
+                <MudGrid Spacing="3">
+                    <MudItem xs="12" md="6">
+                        <MudTextField @bind-Value="_newPassphrase" Label="New passphrase" Variant="Variant.Outlined"
+                                      InputType="InputType.Password" Immediate="true" />
+                    </MudItem>
+                    <MudItem xs="12" md="6">
+                        <MudTextField @bind-Value="_newPassphraseRepeat" Label="Repeat passphrase" Variant="Variant.Outlined"
+                                      InputType="InputType.Password" Immediate="true" />
+                    </MudItem>
+                </MudGrid>
+                <MudText Typo="Typo.body2" Class="lg-muted mt-2">
+                    The keys are written to the key folder above: @(string.IsNullOrWhiteSpace(_keyFolder) ? "choose one first." : _keyFolder)
+                </MudText>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" Class="lg-button mt-4"
+                           StartIcon="@Icons.Material.Filled.Key" Disabled="@string.IsNullOrWhiteSpace(_keyFolder)"
+                           OnClick="MakeKeys">Make key pair</MudButton>
+                @if (_keyErrors.Count > 0)
+                {
+                    <MudAlert Severity="Severity.Error" Class="mt-4">@string.Join(" ", _keyErrors)</MudAlert>
+                }
+            }
+        </div>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private MudForm _mudForm = null!;
+    private IssueForm _form = NewForm();
+    private string? _keyFolder;
+    private KeyFolderState _keys = new(false, null);
+    private int _tab;
+    private bool _busy;
+    private bool _showPassphrase;
+    private List<string> _errors = [];
+    private IssuedLicense? _issued;
+    private string _newPassphrase = "";
+    private string _newPassphraseRepeat = "";
+    private List<string> _keyErrors = [];
+
+    protected override void OnInitialized()
+    {
+        _keyFolder = Settings.LoadKeyFolder();
+        _keys = Desk.Inspect(_keyFolder);
+    }
+
+    private static IssueForm NewForm() => new() { UpdatesUntil = DateTime.Today.AddYears(1) };
+
+    private void ToggleFeature(string feature, bool on)
+    {
+        if (on)
+        {
+            _form.Features.Add(feature);
+        }
+        else
+        {
+            _form.Features.Remove(feature);
+        }
+    }
+
+    private static string IconOf(string feature) =>
+        feature switch
+        {
+            LicenseFeatures.EnterpriseSignIn => Icons.Material.Filled.Badge,
+            LicenseFeatures.Audit => Icons.Material.Filled.History,
+            _ => Icons.Material.Filled.Extension,
+        };
+
+    private void KeyFolderChanged(string? folder)
+    {
+        _keyFolder = folder?.Trim();
+        _keys = Desk.Inspect(_keyFolder);
+        if (_keys.HasPrivateKey)
+        {
+            Settings.SaveKeyFolder(_keyFolder!);
+        }
+    }
+
+    private async Task SubmitOnEnterAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await IssueAsync();
+        }
+    }
+
+    private async Task IssueAsync()
+    {
+        if (_busy || !_keys.HasPrivateKey)
+        {
+            return;
+        }
+
+        await _mudForm.ValidateAsync();
+        if (!_mudForm.IsValid)
+        {
+            return;
+        }
+
+        _busy = true;
+        _errors = [];
+        try
+        {
+            Result<IssuedLicense> issued = Desk.Issue(_form, _keyFolder!);
+            if (!issued.IsSuccess)
+            {
+                _errors = issued.ValidationErrors.Select(e => e.ErrorMessage).ToList();
+                return;
+            }
+
+            _issued = issued.Value;
+            _form.Passphrase = "";
+            await _mudForm.ResetValidationAsync();
+            await DownloadAsync();
+            Snackbar.Add($"{_issued.FileName} saved to your downloads 🎉", Severity.Success);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DownloadAsync()
+    {
+        if (_issued is not null)
+        {
+            await JS.InvokeVoidAsync("licenseGen.download", _issued.FileName, _issued.Text);
+        }
+    }
+
+    private void MakeKeys()
+    {
+        Result<string> made = Desk.MakeKeys(_keyFolder ?? "", _newPassphrase, _newPassphraseRepeat);
+        if (!made.IsSuccess)
+        {
+            _keyErrors = made.ValidationErrors.Select(e => e.ErrorMessage).ToList();
+            return;
+        }
+
+        _keyErrors = [];
+        _newPassphrase = _newPassphraseRepeat = "";
+        KeyFolderChanged(_keyFolder);
+        Snackbar.Add("Key pair made. Keep private.key and the passphrase safe 🔒", Severity.Success);
+    }
+
+    private async Task CopyPublicKeyAsync()
+    {
+        await JS.InvokeVoidAsync("licenseGen.copy", _keys.PublicKey);
+        Snackbar.Add("Public key copied 📋", Severity.Info);
+    }
+}

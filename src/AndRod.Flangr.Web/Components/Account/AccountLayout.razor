@@ -1,0 +1,16 @@
+@inherits LayoutComponentBase
+
+<MudThemeProvider />
+
+<div class="pop-account">
+    <a href="" class="pop-brand pop-account-brand">
+        <span class="pop-brand-mark">
+            <MudIcon Icon="@Icons.Material.Filled.Hub" Size="Size.Small" />
+        </span>
+        <span class="pop-brand-name">AndRod</span>
+        <span class="pop-brand-suffix">Solutions</span>
+    </a>
+    <MudPaper Elevation="0" Class="pop-account-card">
+        @Body
+    </MudPaper>
+</div>

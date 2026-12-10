@@ -1,0 +1,71 @@
+using AndRod.Flangr.Base.Domain.Entities;
+using AndRod.Flangr.Domain.DataSources;
+using AndRod.Flangr.Domain.DataTargets;
+using AndRod.Flangr.Domain.Licensing;
+using AndRod.Flangr.Application.Users;
+using AndRod.Flangr.Domain.Routes;
+using AndRod.Flangr.Domain.Security;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+
+namespace AndRod.Flangr.Application.Persistence;
+
+/// <summary>
+/// The application's view of the database. Implemented by the <c>AppDbContext</c> in Infrastructure,
+/// which owns the mapping; handlers query the sets with plain EF Core.
+/// </summary>
+public interface IAppDbContext
+{
+    /// <summary>
+    /// Gets the <see cref="DbSet{TEntity}"/> of <see cref="DataSource"/> entities.
+    /// </summary>
+    DbSet<DataSource> DataSources { get; }
+
+    /// <summary>
+    /// Gets the <see cref="DbSet{TEntity}"/> of <see cref="DataTarget"/> entities.
+    /// </summary>
+    DbSet<DataTarget> DataTargets { get; }
+
+    /// <summary>
+    /// Gets the <see cref="DbSet{TEntity}"/> of <see cref="Route"/> entities.
+    /// </summary>
+    DbSet<Route> Routes { get; }
+
+    /// <summary>
+    /// Gets the <see cref="DbSet{TEntity}"/> of <see cref="LocalUser"/> entities (users with a local account).
+    /// </summary>
+    DbSet<LocalUser> Users { get; }
+
+    /// <summary>
+    /// Gets the <see cref="DbSet{TEntity}"/> of <see cref="SignInSettings"/>; it holds a single row.
+    /// </summary>
+    DbSet<SignInSettings> SignInSettings { get; }
+
+    /// <summary>
+    /// Gets the <see cref="DbSet{TEntity}"/> of <see cref="Installation"/>; it holds a single row.
+    /// </summary>
+    DbSet<Installation> Installations { get; }
+
+    /// <summary>
+    /// Gets the database of this context, e.g. for transactions. Commands already run in one, see
+    /// <see cref="Behaviors.TransactionBehavior{TCommand, TResponse}"/>.
+    /// </summary>
+    DatabaseFacade Database { get; }
+
+    /// <summary>
+    /// Declares which <see cref="IAggregateRoot.Version"/> the caller based its changes on, e.g. the version shown
+    /// in an edit form. Saving then fails with <see cref="DbUpdateConcurrencyException"/> if the stored aggregate
+    /// has changed since, even though it was loaded fresh.
+    /// </summary>
+    void ExpectVersion(IAggregateRoot aggregate, long expectedVersion);
+
+    /// <summary>
+    /// Saves all changes made in this context to the database asynchronously.
+    /// </summary>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> to observe while waiting for the task to complete.</param>
+    /// <returns>
+    /// A task that represents the asynchronous save operation.
+    /// The task result contains the number of state entries written to the database.
+    /// </returns>
+    Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+}

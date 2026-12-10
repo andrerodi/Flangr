@@ -1,0 +1,97 @@
+@* The look of every node on the flow board: an accent by kind, a health glow, live counts, and actions shown on hover. *@
+@using AndRod.Flangr.Infrastructure.FlowStatistics
+
+<div class="flow-node @Variant @FlowHealth.CssClass(Node.Health) @(Node.Selected ? "selected" : "") @(Node.EnterDelay is null ? "" : "entering")"
+     style="@(Node.EnterDelay is { } delay ? $"animation-delay: {delay}ms" : "")">
+    <div class="flow-node-head">
+        <div class="flow-node-icon"><MudIcon Icon="@Icon" Size="Size.Small" /></div>
+        <div class="flow-node-title">
+            <div class="flow-node-name" title="@Name">@Name</div>
+            <div class="flow-node-kind">@Kind</div>
+        </div>
+        <span class="flow-health-dot" title="@Node.HealthText"></span>
+    </div>
+
+    @if (Detail is not null)
+    {
+        <div class="flow-node-detail" title="@Detail">@Detail</div>
+    }
+
+    @* Always rendered, so the card keeps its height (and its ports their place) when the first count arrives. *@
+    <div class="flow-node-counts">
+        <span class="flow-pill total" title="@TotalTitle">
+            <MudIcon Icon="@CountIcon" Size="Size.Small" />
+            <b>@FlowCountText.Compact(Node.Count?.Total ?? 0)</b> @CountVerb
+        </span>
+        <span class="flow-pill rate @(Node.Count?.Rate > 0 ? "live" : "")"
+              title="@($"Average over the last {FlowCounter.RateWindow.TotalSeconds:0} seconds")">
+            <span class="flow-live-dot"></span>
+            @FlowCountText.Rate(Node.Count?.Rate ?? 0)
+        </span>
+        @if (Node.Count is { Failed: > 0 } count)
+        {
+            <span class="flow-pill failed" title="@($"{count.Failed:N0} data points could not be sent since start")">
+                <MudIcon Icon="@Icons.Material.Filled.ErrorOutline" Size="Size.Small" />
+                <b>@FlowCountText.Compact(count.Failed)</b> failed
+            </span>
+        }
+    </div>
+
+    <div class="flow-node-foot">
+        <span class="flow-node-stat">@Stat</span>
+        @* Stops the node from starting a drag, so the buttons get their clicks. *@
+        <div class="flow-node-actions" @onpointerdown:stopPropagation>
+            @Actions
+        </div>
+    </div>
+
+    @Ports
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public FlowNode Node { get; set; } = default!;
+
+    /// <summary><c>source</c>, <c>route</c> or <c>target</c>.</summary>
+    [Parameter, EditorRequired]
+    public string Variant { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Icon { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Name { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Kind { get; set; } = "";
+
+    [Parameter]
+    public string? Detail { get; set; }
+
+    [Parameter]
+    public RenderFragment? Stat { get; set; }
+
+    [Parameter]
+    public RenderFragment? Actions { get; set; }
+
+    [Parameter]
+    public RenderFragment? Ports { get; set; }
+
+    private string CountVerb =>
+        Variant switch
+        {
+            "source" => "received",
+            "route" => "forwarded",
+            _ => "sent",
+        };
+
+    private string CountIcon =>
+        Variant switch
+        {
+            "source" => Icons.Material.Filled.SouthEast,
+            "route" => Icons.Material.Filled.East,
+            _ => Icons.Material.Filled.NorthEast,
+        };
+
+    private string TotalTitle => $"{Node.Count?.Total ?? 0:N0} data points {CountVerb} since start";
+}

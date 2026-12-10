@@ -1,0 +1,32 @@
+@* One current value of the system page: a label, the value, a line of detail and an icon badge, tinted by its
+   state. *@
+
+<div class="pop-stat" style="--pop-stat: @Color.CssVar()">
+    <div class="pop-stat-body">
+        <div class="pop-stat-label">@Label</div>
+        <div class="pop-stat-value">@(Value ?? "–")</div>
+        @if (Detail is not null)
+        {
+            <div class="pop-stat-detail">@Detail</div>
+        }
+    </div>
+    <div class="pop-stat-icon"><MudIcon Icon="@Icon" /></div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    /// <summary>Shown as a dash when <c>null</c>: not measured (yet) or not supported on this OS.</summary>
+    [Parameter]
+    public string? Value { get; set; }
+
+    [Parameter]
+    public string? Detail { get; set; }
+
+    [Parameter]
+    public Color Color { get; set; } = Color.Default;
+
+    [Parameter, EditorRequired]
+    public string Icon { get; set; } = "";
+}
