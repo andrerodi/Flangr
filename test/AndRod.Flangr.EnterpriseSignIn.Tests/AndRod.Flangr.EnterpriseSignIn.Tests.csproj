@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="bunit" Version="2.15.2" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
+    <PackageReference Include="NSubstitute" Version="6.2.0" />
+    <PackageReference Include="xunit.v3" Version="4.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AndRod.Flangr.Web.Testing\AndRod.Flangr.Web.Testing.csproj" />
+    <!--
+      For the unit tests, which create the plugin's types directly. The integration tests load the copy installed in
+      enterprise-plugin/ through the gateway, in its own load context, so its types differ from these.
+    -->
+    <ProjectReference Include="..\..\src\AndRod.Flangr.EnterpriseSignIn\AndRod.Flangr.EnterpriseSignIn.csproj" />
+  </ItemGroup>
+
+  <!-- The plugin's output folder, which EnterprisePluginFixture installs into a temporary plugins folder. -->
+  <Target Name="CopyEnterprisePlugin" AfterTargets="Build">
+    <MSBuild Projects="..\..\src\AndRod.Flangr.EnterpriseSignIn\AndRod.Flangr.EnterpriseSignIn.csproj" Targets="GetTargetPath">
+      <Output TaskParameter="TargetOutputs" ItemName="_EnterprisePluginTargetPath" />
+    </MSBuild>
+    <PropertyGroup>
+      <_EnterprisePluginDir>@(_EnterprisePluginTargetPath->'%(RootDir)%(Directory)')</_EnterprisePluginDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <!--
+        EF Core is in the plugin's output only for dotnet ef; a real plugin folder uses the host's copy. Only SQLite's
+        native files leave runtimes\: the LDAP library for each platform is in runtimes\<os>\lib and must stay.
+      -->
+      <_EnterprisePluginFiles Include="$(_EnterprisePluginDir)**\*" Exclude="$(_EnterprisePluginDir)Microsoft.EntityFrameworkCore*.dll;$(_EnterprisePluginDir)Microsoft.Data.Sqlite*.dll;$(_EnterprisePluginDir)SQLitePCL*.dll;$(_EnterprisePluginDir)runtimes\*\native\**;$(_EnterprisePluginDir)runtimes\*\nativeassets\**" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_EnterprisePluginFiles)" DestinationFiles="@(_EnterprisePluginFiles->'$(OutDir)enterprise-plugin\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

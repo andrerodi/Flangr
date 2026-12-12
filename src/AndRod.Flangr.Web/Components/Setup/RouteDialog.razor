@@ -1,0 +1,130 @@
+@using AndRod.Flangr.Application.DataSources.GetDataSources
+@using AndRod.Flangr.Application.DataTargets.GetDataTargets
+@using AndRod.Flangr.Application.Routes.CreateRoute
+@using AndRod.Flangr.Application.Routes.GetRoute
+@using AndRod.Flangr.Application.Routes.UpdateRoute
+@using AndRod.Flangr.Domain.DataSources
+@using AndRod.Flangr.Domain.DataTargets
+@using AndRod.Flangr.Domain.Routes
+@inherits EditDialogBase
+@inject ScopedMediator Mediator
+
+@* Creates or edits a route: one or more data sources to one or more data targets. *@
+
+<EditDialogFrame Accent="PopAccent.Route" Icon="@Icons.Material.Filled.AltRoute" Kind="Route"
+                 Loading="IsLoading" Saving="IsSaving" Errors="Errors" OnSave="SaveAsync">
+    @if (_sources.Count == 0 || _targets.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-4" Dense>
+            A route needs a data source and at least one data target. Add them on the node board first.
+        </MudAlert>
+    }
+
+    <MudTextField @bind-Value="_name" Label="Name" Required Immediate Class="mb-5" />
+    <DialogSection Title="Flow" Icon="@Icons.Material.Filled.CallSplit">
+        @* Guids, not the strongly typed ids: MudSelect hashes default(T) while it registers its items, and an
+           uninitialized Vogen id throws on that. *@
+        <MudSelect T="Guid" @bind-SelectedValues="_sourceIds" MultiSelection Label="From data sources"
+                   Required ToStringFunc="SourceName">
+            @foreach (DataSourceSummary source in _sources)
+            {
+                <MudSelectItem T="Guid" Value="source.Id.Value">@source.Name (@source.Endpoint)</MudSelectItem>
+            }
+        </MudSelect>
+        <MudSelect T="Guid" @bind-SelectedValues="_targetIds" MultiSelection Label="To data targets"
+                   Required ToStringFunc="TargetName">
+            @foreach (DataTargetSummary target in _targets)
+            {
+                <MudSelectItem T="Guid" Value="target.Id.Value">@target.Name (@target.Broker)</MudSelectItem>
+            }
+        </MudSelect>
+    </DialogSection>
+</EditDialogFrame>
+
+@code {
+    /// <summary>The route to edit; <c>null</c> to create one.</summary>
+    [Parameter]
+    public RouteId? Id { get; set; }
+
+    /// <summary>For a new route: the data source to preselect.</summary>
+    [Parameter]
+    public DataSourceId? SourceId { get; set; }
+
+    /// <summary>For a new route: the data target to preselect.</summary>
+    [Parameter]
+    public DataTargetId? TargetId { get; set; }
+
+    private IReadOnlyList<DataSourceSummary> _sources = [];
+    private IReadOnlyList<DataTargetSummary> _targets = [];
+
+    private long _version;
+    private string _name = "";
+    private IReadOnlyCollection<Guid> _sourceIds = [];
+    private IReadOnlyCollection<Guid> _targetIds = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _sources = await Mediator.QueryAsync(new GetDataSourcesQuery());
+        _targets = await Mediator.QueryAsync(new GetDataTargetsQuery());
+
+        if (Id is { } id)
+        {
+            Result<RouteDetails> details = await Mediator.QueryAsync(new GetRouteQuery(id));
+
+            if (details.IsSuccess)
+            {
+                RouteDetails route = details.Value;
+                _version = route.Version;
+                _name = route.Name;
+                _sourceIds = [.. route.SourceIds.Select(s => s.Value)];
+                _targetIds = [.. route.TargetIds.Select(t => t.Value)];
+            }
+            else
+            {
+                Errors = ResultMessages.Of(details);
+            }
+        }
+        else if (SourceId is { } preselectedSource)
+        {
+            _sourceIds = [preselectedSource.Value];
+
+            if (TargetId is { } preselectedTarget)
+            {
+                _targetIds = [preselectedTarget.Value];
+                _name = $"{SourceName(preselectedSource.Value)} → {TargetName(preselectedTarget.Value)}";
+            }
+        }
+        else if (_sources.Count == 1)
+        {
+            _sourceIds = [_sources[0].Id.Value];
+        }
+
+        IsLoading = false;
+    }
+
+    private string SourceName(Guid id) => _sources.FirstOrDefault(s => s.Id.Value == id)?.Name ?? id.ToString();
+
+    private string TargetName(Guid id) => _targets.FirstOrDefault(t => t.Id.Value == id)?.Name ?? id.ToString();
+
+    private Task SaveAsync()
+    {
+        if (_sourceIds.Count == 0)
+        {
+            Errors = ["Choose at least one data source to read from."];
+            return Task.CompletedTask;
+        }
+
+        DataSourceId[] sourceIds = [.. _sourceIds.Select(DataSourceId.From)];
+        DataTargetId[] targetIds = [.. _targetIds.Select(DataTargetId.From)];
+
+        return SaveAndCloseAsync(async () =>
+        {
+            if (Id is { } id)
+            {
+                return await Mediator.SendAsync(new UpdateRouteCommand(id, _version, _name, sourceIds, targetIds));
+            }
+
+            return await Mediator.SendAsync(new CreateRouteCommand(_name, sourceIds, targetIds));
+        });
+    }
+}

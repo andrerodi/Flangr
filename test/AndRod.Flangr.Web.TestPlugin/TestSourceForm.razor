@@ -1,0 +1,5 @@
+@using AndRod.Flangr.Plugins.DataSources
+@using MudBlazor
+@inherits DataSourceSettingsForm<TestSourceSettings>
+
+<MudTextField @bind-Value="Settings.Address" Label="Address" Required="true" />

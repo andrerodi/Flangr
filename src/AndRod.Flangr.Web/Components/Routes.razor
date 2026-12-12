@@ -1,0 +1,13 @@
+@using AndRod.Flangr.Web.Plugins
+@inject PluginCatalog Plugins
+
+<Router AppAssembly="typeof(Program).Assembly" AdditionalAssemblies="Plugins.Assemblies" NotFoundPage="typeof(Pages.NotFound)">
+    <Found Context="routeData">
+        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
+            <NotAuthorized>
+                <RedirectToSignIn />
+            </NotAuthorized>
+        </AuthorizeRouteView>
+        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+    </Found>
+</Router>

@@ -1,0 +1,190 @@
+@page "/signin"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@layout AccountLayout
+@using System.ComponentModel.DataAnnotations
+@using AndRod.Flangr.Application.Security
+@using AndRod.Flangr.Web.Security
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@using Microsoft.AspNetCore.Http.HttpResults
+@using AndRod.Flangr.Plugins
+@using AndRod.Flangr.Web.Plugins
+@inject PasswordSignIn Passwords
+@inject ISetupCode SetupCode
+@inject SignInThrottle Throttle
+@inject NavigationManager Navigation
+@inject TimeProvider Time
+@inject SessionActivity Activity
+@inject IEnumerable<SignInButton> Buttons
+@inject PluginCatalog Plugins
+@inject IServiceProvider Services
+@inject ILogger<SignIn> Logger
+
+<PageTitle>Sign in · Flangr</PageTitle>
+
+<PopTitle Icon="@Icons.Material.Filled.Lock" Kind="Flangr" Title="Sign in" Large />
+
+@if (Expired)
+{
+    <MudAlert Severity="Severity.Info" Class="mt-4">Your session has ended.</MudAlert>
+}
+
+@if (ExternalFailed)
+{
+    <MudAlert Severity="Severity.Error" Class="mt-4">
+        Sign-in with your identity provider failed or your account has no access.
+    </MudAlert>
+}
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mt-4">@_error</MudAlert>
+}
+
+<EditForm Model="Input" FormName="signin" OnValidSubmit="SignInAsync" OnInvalidSubmit="ForgetPassword" class="pop-account-form">
+    <DataAnnotationsValidator />
+    <label>
+        <span class="pop-account-label">User name</span>
+        <InputText @bind-Value="Input.UserName" class="pop-account-input" autocomplete="username" autofocus />
+        <ValidationMessage For="() => Input.UserName" class="pop-account-invalid" />
+    </label>
+    <label>
+        <span class="pop-account-label">Password</span>
+        <InputText type="password" @bind-Value="Input.Password" class="pop-account-input" autocomplete="current-password" />
+        <ValidationMessage For="() => Input.Password" class="pop-account-invalid" />
+    </label>
+    <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+               StartIcon="@Icons.Material.Filled.Login">
+        Sign in
+    </MudButton>
+</EditForm>
+
+@if (ShownButtons is { Count: > 0 } shown)
+{
+    <MudDivider Class="my-4" />
+    <div class="pop-account-buttons">
+        @foreach (SignInButton button in shown)
+        {
+            @* A button that fails to render must not take the password form, or the other buttons, with it. The
+               boundary logs the exception itself and shows nothing in its place. *@
+            <ErrorBoundary @key="button.Component">
+                <ChildContent>
+                    <DynamicComponent Type="button.Component" Parameters="ButtonParameters" />
+                </ChildContent>
+                <ErrorContent />
+            </ErrorBoundary>
+        }
+    </div>
+}
+
+@if (SetupCode.IsActive)
+{
+    <MudDivider Class="my-4" />
+    <MudLink Href="/first-start">First start? Create the first administrator.</MudLink>
+}
+
+@code {
+    private string? _error;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    private InputModel? _input;
+
+    [SupplyParameterFromForm]
+    private InputModel Input
+    {
+        get => _input ??= new();
+        set => _input = value;
+    }
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    private string? ReturnUrl { get; set; }
+
+    [SupplyParameterFromQuery(Name = "expired")]
+    private string? ExpiredFlag { get; set; }
+
+    private bool Expired => ExpiredFlag == "1";
+
+    [SupplyParameterFromQuery(Name = "error")]
+    private string? ErrorFlag { get; set; }
+
+    private bool ExternalFailed => ErrorFlag == "external";
+
+    private List<SignInButton>? _shownButtons;
+
+    // The core's buttons and those of the running plugins; a button whose predicate throws is left out rather than
+    // breaking the page.
+    private List<SignInButton> ShownButtons => _shownButtons ??= Buttons.Where(Plugins.IsShown).Where(IsShown).ToList();
+
+    private Dictionary<string, object?> ButtonParameters => new() { ["ReturnUrl"] = ReturnUrl ?? "/" };
+
+    private bool IsShown(SignInButton button)
+    {
+        try
+        {
+            return button.IsShown(Services);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "The sign-in button {Component} is left out: deciding whether to show it failed.", button.Component);
+            return false;
+        }
+    }
+
+    // A rejected post must not echo the password back either.
+    private void ForgetPassword() => Input.Password = string.Empty;
+
+    private async Task SignInAsync()
+    {
+        string userName = Input.UserName.Trim();
+        string password = Input.Password;
+        // The password is never shown again, whatever happens.
+        Input.Password = string.Empty;
+
+        string clientIp = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        // Counted before the check, so a correct password does not get around the limit.
+        if (!Throttle.TryAcquire(clientIp, userName))
+        {
+            HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+            _error = "Too many attempts. Wait a few minutes.";
+            return;
+        }
+
+        Ardalis.Result.Result<AuthenticatedUser> result = await Passwords.SignInAsync(userName, password, HttpContext.RequestAborted);
+        if (!result.IsSuccess)
+        {
+            _error = result.Status switch
+            {
+                Ardalis.Result.ResultStatus.Unauthorized => "User name or password is wrong.",
+                Ardalis.Result.ResultStatus.Forbidden or Ardalis.Result.ResultStatus.Unavailable
+                    => result.Errors.FirstOrDefault() ?? "Sign-in is not possible right now.",
+                _ => "Sign-in failed.",
+            };
+            return;
+        }
+
+        string sessionId = SessionClaims.NewSessionId();
+        Activity.Touch(sessionId); // the sign-in is the first activity of the session
+        await HttpContext.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            SessionClaims.ToPrincipal(
+                result.Value,
+                sessionId,
+                Time.GetUtcNow(),
+                CookieAuthenticationDefaults.AuthenticationScheme
+            )
+        );
+        Navigation.NavigateTo(RedirectHttpResult.IsLocalUrl(ReturnUrl) ? ReturnUrl! : "/");
+    }
+
+    private sealed class InputModel
+    {
+        [Required(ErrorMessage = "Enter your user name.")]
+        public string UserName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Enter your password.")]
+        public string Password { get; set; } = string.Empty;
+    }
+}

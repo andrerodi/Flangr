@@ -1,0 +1,24 @@
+@* One statistic tile: a count with a label and an icon badge, tinted in its color. *@
+
+<div class="pop-stat" style="--pop-stat: @Color.CssVar()">
+    <div>
+        <div class="pop-stat-label">@Label</div>
+        <div class="pop-stat-value">@Value</div>
+    </div>
+    <div class="pop-stat-icon"><MudIcon Icon="@Icon" /></div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    [Parameter]
+    public int Value { get; set; }
+
+    /// <summary>The color; <see cref="Color.Primary"/> is the accent of the panel it is on.</summary>
+    [Parameter]
+    public Color Color { get; set; } = Color.Default;
+
+    [Parameter, EditorRequired]
+    public string Icon { get; set; } = "";
+}

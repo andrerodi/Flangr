@@ -1,0 +1,66 @@
+@page "/settings/sign-in/oidc-test/{Id}"
+@attribute [Authorize(Policy = nameof(Role.Admin))]
+@using AndRod.Flangr.EnterpriseSignIn.Oidc
+@* The page has the name of the record it shows. *@
+@using TestResult = AndRod.Flangr.EnterpriseSignIn.Oidc.OidcTestResult
+@inject OidcTestResults Results
+
+<PageTitle>OpenID Connect test · Flangr</PageTitle>
+
+<PopTitle Icon="@Icons.Material.Filled.Badge" Kind="Sign-in" Title="OpenID Connect test" Large />
+
+@if (_result is null)
+{
+    <MudAlert Severity="Severity.Warning" Class="mt-4">
+        This test result is unknown or has expired. Results are kept for five minutes; run the test again.
+    </MudAlert>
+}
+else if (_result.Error is { } error)
+{
+    <MudAlert Severity="Severity.Error" Class="mt-4">
+        <MudText Typo="Typo.h6">The test sign-in failed</MudText>
+        <MudText Class="mt-1" Style="word-break: break-word">@error</MudText>
+        <MudText Typo="Typo.body2" Class="mt-2">Check the authority, client id, client secret and the redirect URI registered at the provider.</MudText>
+    </MudAlert>
+}
+else
+{
+    <MudAlert Severity="@(_result.Role is null ? Severity.Warning : Severity.Success)" Class="mt-4">
+        @if (_result.Role is { } role)
+        {
+            <text>This account would sign in as <strong>@role</strong>.</text>
+        }
+        else
+        {
+            <text>This account has no mapped role and would be refused.</text>
+        }
+    </MudAlert>
+
+    <MudText Typo="Typo.h6" Class="mt-6 mb-2">Claims from the provider</MudText>
+    <MudSimpleTable Dense="true" Striped="true">
+        <thead>
+            <tr>
+                <th>Claim</th>
+                <th>Value</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach ((string type, string value) in _result.Claims)
+            {
+                <tr>
+                    <td><code>@type</code></td>
+                    <td style="word-break: break-all">@value</td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+}
+
+@code {
+    private TestResult? _result;
+
+    [Parameter]
+    public string Id { get; set; } = string.Empty;
+
+    protected override void OnParametersSet() => _result = Results.Get(Id);
+}

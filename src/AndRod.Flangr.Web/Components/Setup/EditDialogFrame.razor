@@ -1,0 +1,59 @@
+@* The frame of a create or edit dialog (see EditDialogBase): a title in the accent of what it edits, progress
+   while loading, the errors, then the fields, and Cancel and Save. *@
+
+<MudDialog Class="@($"pop-dialog {Accent.Class()}")">
+    <TitleContent>
+        <PopTitle Icon="@Icon" Kind="@Kind" Title="@MudDialog.Title" />
+    </TitleContent>
+    <DialogContent>
+        @if (Loading)
+        {
+            <MudProgressLinear Indeterminate Color="Color.Primary" Rounded Class="my-4" />
+        }
+        else
+        {
+            <ErrorList Messages="Errors" />
+            @ChildContent
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="pop-button"
+                   StartIcon="@(Saving ? null : Icons.Material.Filled.Check)"
+                   Disabled="Loading || Saving" OnClick="OnSave">
+            @(Saving ? "Saving…" : "Save")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>The color of the dialog: that of what it edits.</summary>
+    [Parameter, EditorRequired]
+    public PopAccent Accent { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Icon { get; set; } = "";
+
+    /// <summary>What kind of thing is edited, e.g. <c>OPC UA source</c>.</summary>
+    [Parameter, EditorRequired]
+    public string Kind { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public bool Loading { get; set; }
+
+    [Parameter, EditorRequired]
+    public bool Saving { get; set; }
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<string>? Errors { get; set; }
+
+    [Parameter, EditorRequired]
+    public EventCallback OnSave { get; set; }
+
+    /// <summary>The fields, shown once loaded.</summary>
+    [Parameter, EditorRequired]
+    public RenderFragment ChildContent { get; set; } = default!;
+}

@@ -1,0 +1,202 @@
+@page "/settings/plugins"
+@attribute [Authorize(Policy = "Admin")]
+@using AndRod.Flangr.Web.Plugins
+@using System.Security.Claims
+@using Ardalis.Result
+@inject PluginCatalog Catalog
+@inject PluginDirectory Directory
+@inject IGatewayRestart GatewayRestart
+@inject IDialogService DialogService
+@inject AuthenticationStateProvider AuthState
+@inject IAuthorizationService Authorization
+@inject ILogger<Plugins> Logger
+
+<PageTitle>Plugins · Flangr</PageTitle>
+
+<MudStack Row AlignItems="AlignItems.Center" Class="mb-6" Wrap="Wrap.Wrap">
+    <PopTitle Icon="@Icons.Material.Filled.Extension" Kind="Settings" Title="Plugins" Large />
+</MudStack>
+
+<div class="pop-panel plugins" style="--pop-accent: var(--mud-palette-info)">
+    <div class="plugins-head">
+        <MudIcon Icon="@Icons.Material.Filled.Extension" Size="Size.Small" />
+        <span>Installed</span>
+        @if (_plugins.Count > 0)
+        {
+            <span class="plugins-count">@_plugins.Count</span>
+        }
+    </div>
+    @if (_plugins.Count == 0)
+    {
+        <div class="plugins-empty">
+            <MudIcon Icon="@Icons.Material.Filled.ExtensionOff" />
+            <span>No plugins installed.</span>
+        </div>
+    }
+    else
+    {
+        <ul class="plugin-list">
+            @foreach (PluginEntry plugin in _plugins)
+            {
+                PluginLook row = PluginRow(plugin);
+                <li class="plugin" style="--plugin-tone: @row.Tone.CssVar()">
+                    <span class="plugin-icon"><MudIcon Icon="@row.Icon" Size="Size.Small" /></span>
+                    <span class="plugin-name">
+                        @row.Title
+                        <span class="plugin-caption">@row.Caption</span>
+                    </span>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@row.Tone"
+                             Icon="@row.ChipIcon" Class="ma-0">@plugin.State</MudChip>
+                </li>
+            }
+        </ul>
+    }
+</div>
+
+<div class="pop-panel plugins mt-6" style="--pop-accent: var(--mud-palette-primary)">
+    <div class="plugins-head">
+        <MudIcon Icon="@Icons.Material.Filled.Upload" Size="Size.Small" />
+        <span>Install</span>
+    </div>
+    <div class="plugins-warning">
+        <MudIcon Icon="@Icons.Material.Filled.Shield" Size="Size.Small" />
+        <span>Plugins run with the gateway's full rights on this server. Only upload plugins you trust.</span>
+    </div>
+    <MudFileUpload T="IBrowserFile" Accept=".zip" FilesChanged="UploadAsync" Disabled="_uploading">
+        <ActivatorContent>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_uploading"
+                       StartIcon="@Icons.Material.Filled.CloudUpload">
+                @(_uploading ? "Uploading…" : "Upload plugin (.zip)")
+            </MudButton>
+        </ActivatorContent>
+    </MudFileUpload>
+    <p class="plugin-caption mt-2">A zip of the plugin's publish folder, at most 100 MB. An installed plugin of the same name is updated.</p>
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Dense Class="mt-3">@_error</MudAlert>
+    }
+    @if (_pending.Count > 0)
+    {
+        <ul class="plugin-list mt-4">
+            @foreach (string name in _pending)
+            {
+                <li class="plugin" style="--plugin-tone: var(--mud-palette-primary)">
+                    <span class="plugin-icon"><MudIcon Icon="@Icons.Material.Filled.Extension" Size="Size.Small" /></span>
+                    <span class="plugin-name">@name<span class="plugin-caption">uploaded</span></span>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                             Icon="@Icons.Material.Filled.RestartAlt" Class="ma-0">Restart to activate</MudChip>
+                </li>
+            }
+        </ul>
+        <div class="plugins-restart mt-4">
+            <MudButton Variant="Variant.Filled" Color="Color.Warning" StartIcon="@Icons.Material.Filled.RestartAlt"
+                       OnClick="RestartAsync">Restart now</MudButton>
+            <span class="plugin-caption">If Flangr does not run as a service, start it again yourself.</span>
+        </div>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<PluginEntry> _plugins = [];
+    private IReadOnlyList<string> _pending = [];
+    private string? _error;
+    private bool _uploading;
+
+    protected override void OnInitialized()
+    {
+        _plugins = Catalog.Entries;
+        _pending = PendingPlugins.Names(Directory.Path);
+    }
+
+    private async Task UploadAsync(IBrowserFile? file)
+    {
+        if (file is null)
+        {
+            return;
+        }
+
+        _error = null;
+        _uploading = true;
+        try
+        {
+            // Checked again here: the page may have been opened before the user lost the Admin role.
+            ClaimsPrincipal user = (await AuthState.GetAuthenticationStateAsync()).User;
+            if (!(await Authorization.AuthorizeAsync(user, "Admin")).Succeeded)
+            {
+                _error = "Only admins can install plugins.";
+                return;
+            }
+
+            if (file.Size > PluginPackage.MAX_UPLOAD_BYTES)
+            {
+                _error = "The file is larger than 100 MB.";
+                return;
+            }
+
+            // ZipArchive needs a stream it can seek in.
+            using MemoryStream zip = new();
+            await using (Stream upload = file.OpenReadStream(PluginPackage.MAX_UPLOAD_BYTES))
+            {
+                await upload.CopyToAsync(zip);
+            }
+
+            zip.Position = 0;
+            Result<string> staged = await Task.Run(() => PluginPackage.Stage(zip, Directory.Path));
+            if (!staged.IsSuccess)
+            {
+                _error = string.Join(" ", staged.ValidationErrors.Select(e => e.ErrorMessage));
+                return;
+            }
+
+            Logger.LogInformation(
+                "Plugin {Name} uploaded by {User}; it is installed at the next start.",
+                staged.Value,
+                user.Identity?.Name
+            );
+            _pending = PendingPlugins.Names(Directory.Path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Logger.LogWarning(e, "A plugin upload could not be saved.");
+            _error = "The plugin could not be saved: " + e.Message;
+        }
+        finally
+        {
+            _uploading = false;
+        }
+    }
+
+    private async Task RestartAsync()
+    {
+        bool? confirmed = await DialogService.ShowMessageBoxAsync(
+            "Restart Flangr now?",
+            "Routes stop for a moment while Flangr restarts and installs the uploaded plugins.",
+            yesText: "Restart",
+            cancelText: "Cancel"
+        );
+        if (confirmed == true)
+        {
+            GatewayRestart.Restart();
+        }
+    }
+
+    private sealed record PluginLook(string Title, string Caption, string Icon, string ChipIcon, Color Tone);
+
+    // A running plugin by its own name; one that does not run by its folder, with why.
+    private static PluginLook PluginRow(PluginEntry plugin) =>
+        plugin.State == PluginState.Running
+            ? new(
+                plugin.Name ?? plugin.Folder,
+                plugin.BuiltFor is { } v ? $"built for gateway {v.Major}.{v.Minor}" : plugin.Folder,
+                Icons.Material.Filled.Extension,
+                Icons.Material.Filled.CheckCircle,
+                Color.Success
+            )
+            : new(
+                plugin.Folder,
+                plugin.Problem ?? "",
+                Icons.Material.Filled.ExtensionOff,
+                Icons.Material.Filled.WarningAmber,
+                Color.Warning
+            );
+}

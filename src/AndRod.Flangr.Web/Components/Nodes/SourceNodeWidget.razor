@@ -1,0 +1,51 @@
+@using AndRod.Flangr.Application.DataSources.GetDataSources
+@using AndRod.Flangr.Application.DataSources.Plugin
+@using Blazor.Diagrams.Components.Renderers
+@inject DataSourceKinds Kinds
+
+<FlowNodeCard Node="Node" Variant="source" Name="@Node.Source.Name" Kind="@Node.Source.Kind" Icon="@Icon"
+              Detail="@Node.Source.Endpoint">
+    <Stat>
+        @if (Node.Source.Unavailable is { } reason)
+        {
+            @* Not read: its plugin is missing or off. It can only be deleted. *@
+            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined"
+                     Icon="@Icons.Material.Filled.Block" Class="flow-node-unavailable" title="@reason">@reason</MudChip>
+        }
+        else
+        {
+            <MudIcon Icon="@Icons.Material.Filled.DataObject" Size="Size.Small" />
+            @Node.Source.VariableCount @(Node.Source.VariableCount == 1 ? "variable" : "variables")
+        }
+    </Stat>
+    <Actions>
+        <AuthorizeView Policy="Engineer">
+            <MudIconButton Icon="@Icons.Material.Filled.DataObject" Size="Size.Small" title="Variables"
+                           Disabled="Unavailable"
+                           OnClick="() => Node.Actions.EditVariablesAsync(Node.Source)" />
+            <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Edit"
+                           Disabled="Unavailable"
+                           OnClick="() => Node.Actions.EditSourceAsync(Node.Source)" />
+            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                           Disabled="Node.Source.RouteNames.Count > 0"
+                           title="@(Node.Source.RouteNames.Count > 0 ? "Used by routes" : "Delete")"
+                           OnClick="() => Node.Actions.DeleteSourceAsync(Node.Source)" />
+        </AuthorizeView>
+    </Actions>
+    <Ports>
+        <PortRenderer Port="Node.Out" Class="flow-port" />
+    </Ports>
+</FlowNodeCard>
+
+@code {
+    [Parameter]
+    public SourceNode Node { get; set; } = default!;
+
+    private bool Unavailable => Node.Source.Unavailable is not null;
+
+    // A plugin source shows its kind's icon; one whose plugin is missing a generic one.
+    private string Icon =>
+        Node.Source.PluginType is not { } pluginType
+            ? Icons.Material.Filled.Sensors
+            : Kinds.All.FirstOrDefault(k => k.PluginType == pluginType)?.Icon ?? Icons.Material.Filled.Extension;
+}

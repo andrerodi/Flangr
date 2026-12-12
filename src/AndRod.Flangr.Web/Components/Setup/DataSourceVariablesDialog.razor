@@ -1,0 +1,291 @@
+@implements IAsyncDisposable
+@using AndRod.Flangr.Application.DataSources
+@using AndRod.Flangr.Application.Security
+@using AndRod.Flangr.Application.DataSources.OpcUa.AddOpcUaDataSourceVariables
+@using AndRod.Flangr.Application.DataSources.Plugin
+@using AndRod.Flangr.Application.DataSources.Plugin.AddPluginDataSourceVariables
+@using AndRod.Flangr.Application.DataSources.Plugin.GetPluginDataSource
+@using AndRod.Flangr.Application.DataSources.GetDataSources
+@using AndRod.Flangr.Application.DataSources.OpcUa.GetOpcUaDataSource
+@using AndRod.Flangr.Application.DataSources.OpcUa.GetOpcUaDataSourceConnection
+@using AndRod.Flangr.Application.DataSources.RemoveDataSourceVariable
+@using AndRod.Flangr.Domain.DataSources
+@using AndRod.Flangr.Domain.DataSources.OpcUa
+@inject ScopedMediator Mediator
+@inject DataSourceConnectorProvider ConnectorProvider
+@inject DataSourceKinds Kinds
+@inject ISnackbar Snackbar
+
+@* Picks the variables of a data source by browsing its server or PLC. Each change is saved at once. *@
+
+<MudDialog Class="@($"pop-dialog {PopAccent.Source.Class()}")">
+    <TitleContent>
+        <PopTitle Icon="@Icons.Material.Filled.DataObject" Kind="@(_plugin is null ? "OPC UA variables" : $"{Kind} variables")"
+                        Title="@MudDialog.Title" />
+    </TitleContent>
+    <DialogContent>
+        <ErrorList Messages="_errors" />
+
+        @if (_addressSpace is not null)
+        {
+            <VariableBrowser AddressSpace="_addressSpace" PickedPaths="_paths" OnPick="AddAsync" />
+        }
+
+        <MudDivider Class="my-4" />
+
+        <MudStack Row AlignItems="AlignItems.Center" Class="mb-2">
+            <MudText Typo="Typo.h6">Variables (@_variables.Count)</MudText>
+            <MudSpacer />
+            <MudTextField @bind-Value="_manualPath" Label="@_pathTexts.Label"
+                          Placeholder="@_pathTexts.Placeholder"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 22rem"
+                          OnKeyDown="AddManualOnEnterAsync" Immediate />
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                       Disabled="!CanAddManual" OnClick="AddManualAsync">
+                Add
+            </MudButton>
+        </MudStack>
+
+        @if (_variables.Count == 0)
+        {
+            <MudText Color="Color.Secondary">
+                No variables yet. Pick them in the tree above, or enter a @_pathTexts.Noun.
+            </MudText>
+        }
+        else
+        {
+            <MudSimpleTable Dense Hover Elevation="0" Style="max-height: 30vh; overflow: auto">
+                <tbody>
+                    @foreach (DataSourceVariableDetails variable in _variables)
+                    {
+                        <tr>
+                            <td>@variable.Name</td>
+                            <td><code>@variable.Path</code></td>
+                            <td style="width: 1%">
+                                <MudTooltip Text="Remove">
+                                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                                                   Color="Color.Error" Disabled="_busy"
+                                                   OnClick="() => RemoveAsync(variable)" />
+                                </MudTooltip>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="pop-button"
+                   StartIcon="@Icons.Material.Filled.Check" OnClick="Close">Done</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public DataSourceId Id { get; set; }
+
+    /// <summary>The protocol of the data source, see <see cref="DataSourceSummary.Kind"/>.</summary>
+    [Parameter, EditorRequired]
+    public string Kind { get; set; } = "";
+
+    private DataSourceAddressSpace? _addressSpace;
+
+    /// <summary>Set for a source of a plugin; <c>null</c> for an OPC UA source.</summary>
+    private PluginDataSourceDetails? _plugin;
+    private VariablesSourceKind _sourceKind;
+    private VariablePathTexts _pathTexts = VariablePathTexts.OpcUa;
+    private IReadOnlyList<DataSourceVariableDetails> _variables = [];
+    private IReadOnlySet<string> _paths = new HashSet<string>();
+    private IReadOnlyList<string>? _errors;
+    private string _manualPath = "";
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        CurrentUser? user = SessionClaims.ToCurrentUser((await AuthenticationState).User);
+        Result<PluginDataSourceDetails> plugin = await Mediator.QueryAsync(new GetPluginDataSourceQuery(Id));
+        Result<DataSourceAddressSpace> addressSpace;
+        _sourceKind = VariablesSourceKinds.Of(plugin);
+
+        if (plugin.IsSuccess)
+        {
+            _plugin = plugin.Value;
+            IDataSourceKindService? kind = Kinds.Service(_plugin.PluginType);
+            _pathTexts = kind is null ? _pathTexts : VariablePathTexts.Of(kind);
+            addressSpace = kind is null
+                ? Result.Invalid(new ValidationError(DataSourceKinds.NotInstalled.Reason!))
+                : DataSourceAddressSpace.ForPlugin(kind, _plugin.Settings, user);
+        }
+        else if (plugin.Status == ResultStatus.NotFound)
+        {
+            // Not a plugin source: an OPC UA one.
+            addressSpace = await OpcUaAddressSpaceAsync(user);
+        }
+        else
+        {
+            addressSpace = plugin.Map(_ => (DataSourceAddressSpace)null!);
+        }
+
+        if (addressSpace.IsSuccess)
+        {
+            _addressSpace = addressSpace.Value;
+        }
+        else
+        {
+            _errors = addressSpace.Status == ResultStatus.Forbidden
+                ? ["Browsing the variables of a data source needs the Engineer role."]
+                : ResultMessages.Of(addressSpace);
+        }
+
+        await LoadAsync();
+    }
+
+    /// <remarks>Fails like the connection query when the connection of the data source could not be read.</remarks>
+    private async Task<Result<DataSourceAddressSpace>> OpcUaAddressSpaceAsync(CurrentUser? user)
+    {
+        Result<OpcUaDataSourceConfiguration> connection = await Mediator.QueryAsync(
+            new GetOpcUaDataSourceConnectionQuery(Id)
+        );
+
+        return connection.IsSuccess
+            ? DataSourceAddressSpace.ForOpcUa(ConnectorProvider, connection.Value, user)
+            : connection.Map(_ => (DataSourceAddressSpace)null!);
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_sourceKind == VariablesSourceKind.Failed)
+        {
+            // The error of the plugin query is shown; the source is not an OPC UA one.
+            return;
+        }
+
+        Result<IReadOnlyList<DataSourceVariableDetails>> variables = _plugin is null
+            ? (await Mediator.QueryAsync(new GetOpcUaDataSourceQuery(Id))).Map(d => d.Variables)
+            : (await Mediator.QueryAsync(new GetPluginDataSourceQuery(Id))).Map(d => d.Variables);
+
+        if (!variables.IsSuccess)
+        {
+            _errors = ResultMessages.Of(variables);
+            return;
+        }
+
+        _variables = variables.Value;
+        _paths = _variables.Select(v => v.Path).ToHashSet(StringComparer.Ordinal);
+    }
+
+    private Task AddAsync(DataSourceNode node) =>
+        AddPathAsync(node.Path, _plugin is null ? node.Name : Kinds.Service(_plugin.PluginType)?.DefaultVariableName(node) ?? node.Name);
+
+    private bool CanAddManual => !string.IsNullOrWhiteSpace(_manualPath) && !_busy;
+
+    private async Task AddManualAsync()
+    {
+        // A path entered by hand: no display name is known, the name is derived from the path.
+        if (await AddPathAsync(_manualPath.Trim(), name: null))
+        {
+            _manualPath = "";
+        }
+    }
+
+    private async Task AddManualOnEnterAsync(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter" && CanAddManual)
+        {
+            await AddManualAsync();
+        }
+    }
+
+    private async Task<bool> AddPathAsync(string path, string? name)
+    {
+        string displayed = name ?? path;
+
+        _busy = true;
+        _errors = null;
+
+        try
+        {
+            if (_paths.Contains(path))
+            {
+                Snackbar.Add($"{displayed} is a variable already.", Severity.Info);
+                return true;
+            }
+
+            (Ardalis.Result.IResult added, string? warning) = await AddVariableAsync(new NewDataSourceVariable(path, name));
+
+            if (added.Status != ResultStatus.Ok)
+            {
+                _errors = ResultMessages.Of(added);
+                return false;
+            }
+
+            Snackbar.Add($"Added {displayed}.", Severity.Success);
+
+            if (!string.IsNullOrEmpty(warning))
+            {
+                Snackbar.Add(warning, Severity.Warning);
+            }
+
+            await LoadAsync();
+            return true;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Adds the variable. The warning is the success message of a plugin, e.g. that it could not ask the device.
+    /// </summary>
+    private async Task<(Ardalis.Result.IResult Result, string? Warning)> AddVariableAsync(
+        NewDataSourceVariable variable
+    )
+    {
+        if (_plugin is null)
+        {
+            return (await Mediator.SendAsync(new AddOpcUaDataSourceVariablesCommand(Id, [variable])), null);
+        }
+
+        Result added = await Mediator.SendAsync(new AddPluginDataSourceVariablesCommand(Id, [variable]));
+        return (added, added.SuccessMessage);
+    }
+
+    private async Task RemoveAsync(DataSourceVariableDetails variable)
+    {
+        _busy = true;
+        _errors = null;
+
+        try
+        {
+            Result removed = await Mediator.SendAsync(new RemoveDataSourceVariableCommand(Id, variable.Id));
+
+            if (!removed.IsSuccess && removed.Status != ResultStatus.NotFound)
+            {
+                _errors = ResultMessages.Of(removed);
+            }
+
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Close() => MudDialog.Close(DialogResult.Ok(true));
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_addressSpace is not null)
+        {
+            await _addressSpace.DisposeAsync();
+        }
+    }
+}

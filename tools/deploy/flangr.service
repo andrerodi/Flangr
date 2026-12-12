@@ -1,0 +1,48 @@
+# systemd unit for the Flangr gateway. See README.md.
+#
+#   sudo install -m 644 flangr.service /etc/systemd/system/flangr.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now flangr
+
+[Unit]
+Description=Flangr gateway
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=flangr
+Group=flangr
+
+# The published app. The working directory is the content root, where appsettings*.json are read from.
+WorkingDirectory=/opt/flangr
+ExecStart=/opt/flangr/AndRod.Flangr.Web
+
+# /var/lib/flangr (database, data protection keys, OPC UA PKI), created and owned by the flangr user.
+StateDirectory=flangr
+StateDirectoryMode=0750
+
+Environment=ASPNETCORE_ENVIRONMENT=Production
+# Where the web UI listens. Without it, Kestrel only listens on http://localhost:5000.
+# 5031 is HTTPS; 5030 only redirects there, and answers /health.
+Environment=ASPNETCORE_URLS=http://0.0.0.0:5030;https://0.0.0.0:5031
+
+# The telemetry backend of this installation. Optional: without the file, nothing is exported.
+EnvironmentFile=-/etc/flangr/telemetry.env
+# The HTTPS certificate of this installation (Https__CertificatePath, Https__CertificatePassword). Optional:
+# without it, a self-signed certificate is used.
+EnvironmentFile=-/etc/flangr/https.env
+
+Restart=on-failure
+RestartSec=5
+# ASP.NET Core shuts down gracefully on SIGTERM: routes stop and connections close.
+TimeoutStopSec=30
+SyslogIdentifier=flangr
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,132 @@
+@inject EnterpriseSettingsService Service
+
+@* Signs a user in against the unsaved Active Directory form and shows what would happen. Saves nothing. *@
+
+<MudDialog Class="pop-dialog pop-source">
+    <TitleContent>
+        <PopTitle Icon="@Icons.Material.Filled.Dns" Kind="Active Directory" Title="Test with a user" />
+    </TitleContent>
+    <DialogContent>
+        <ErrorList Messages="_errors" />
+        <DialogSection Title="User" Icon="@Icons.Material.Filled.Person">
+            <MudTextField @bind-Value="_userName" Label="User name" Immediate autocomplete="off" Disabled="_running"
+                          HelperText="jdoe, DOMAIN\jdoe or jdoe@domain" />
+            <MudTextField @bind-Value="_password" Label="Password" InputType="InputType.Password" Immediate
+                          autocomplete="new-password" Disabled="_running" OnKeyUp="OnKeyUp"
+                          HelperText="Used once for this test; it is not stored." />
+        </DialogSection>
+
+        @if (_report is { } report)
+        {
+            <DialogSection Title="Result" Icon="@Icons.Material.Filled.FactCheck">
+                <MudStack Spacing="1">
+                    <MudText>
+                        <MudIcon Icon="@(report.PasswordOk ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Cancel)"
+                                 Color="@(report.PasswordOk ? Color.Success : Color.Error)" Size="Size.Small" Class="mr-1" />
+                        Password @(report.PasswordOk ? "ok ✓" : "not ok ✗")
+                    </MudText>
+                    @if (report.DisplayName is { Length: > 0 } displayName)
+                    {
+                        <MudText>Display name: <b>@displayName</b></MudText>
+                    }
+                    @if (report.PasswordOk)
+                    {
+                        <MudText>Matched groups: @(report.MatchedGroups.Count == 0 ? "none" : string.Join(", ", report.MatchedGroups))</MudText>
+                        @if (report.UnresolvedGroups.Count > 0)
+                        {
+                            <MudText Color="Color.Warning">Unresolved groups: @string.Join(", ", report.UnresolvedGroups)</MudText>
+                        }
+                        <MudText>
+                            Resulting role:
+                            @if (report.Role is { } role)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Filled">@role</MudChip>
+                            }
+                            else
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Filled">no access</MudChip>
+                            }
+                        </MudText>
+                    }
+                    @if (report.Problem is { } problem)
+                    {
+                        <MudAlert Severity="@(report.PasswordOk ? Severity.Warning : Severity.Error)" Dense>@problem</MudAlert>
+                    }
+                </MudStack>
+            </DialogSection>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Close</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="pop-button" Disabled="_running" OnClick="RunAsync"
+                   StartIcon="@(_running ? null : Icons.Material.Filled.PlayArrow)">
+            @if (_running)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate Class="mr-2" />
+                <span>Testing…</span>
+            }
+            else
+            {
+                <span>Run test</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>The unsaved form to test.</summary>
+    [Parameter, EditorRequired]
+    public ActiveDirectorySettingsInput Settings { get; set; } = default!;
+
+    private string _userName = "";
+    private string _password = "";
+    private bool _running;
+    private ActiveDirectoryTestReport? _report;
+    private IReadOnlyList<string>? _errors;
+
+    private async Task OnKeyUp(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await RunAsync();
+        }
+    }
+
+    private async Task RunAsync()
+    {
+        if (_running)
+        {
+            return;
+        }
+
+        _running = true;
+        _errors = null;
+        _report = null;
+        try
+        {
+            Result<ActiveDirectoryTestReport> result = await Service.TestActiveDirectoryAsync(
+                Settings,
+                _userName,
+                _password,
+                CancellationToken.None
+            );
+            if (result.IsSuccess)
+            {
+                _report = result.Value;
+            }
+            else
+            {
+                _errors = ResultMessages.Of(result);
+            }
+        }
+        finally
+        {
+            // Never keep the password after a run.
+            _password = "";
+            _running = false;
+        }
+    }
+}

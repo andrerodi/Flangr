@@ -1,0 +1,19 @@
+@using AndRod.Flangr.EnterpriseSignIn.Settings
+@using MudBlazor
+@inject EnterpriseSettingsCache Cache
+
+<MudButton Href="@("/account/oidc?returnUrl=" + Uri.EscapeDataString(ReturnUrl))" Variant="Variant.Outlined"
+           Color="Color.Primary" FullWidth="true" StartIcon="@Icons.Material.Filled.Badge">
+    Sign in with @ProviderName
+</MudButton>
+
+@code {
+    [Parameter]
+    public string ReturnUrl { get; set; } = "/";
+
+    private string ProviderName =>
+        string.IsNullOrWhiteSpace(Oidc.DisplayName) ? "your identity provider" : Oidc.DisplayName;
+
+    // Off while the settings are not loaded; the button is then not shown anyway.
+    private OidcSettings Oidc => Cache.CurrentOrOff.Oidc;
+}

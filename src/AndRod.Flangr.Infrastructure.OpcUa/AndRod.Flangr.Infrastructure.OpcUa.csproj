@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AndRod.Flangr.Application\AndRod.Flangr.Application.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Diagnostics" Version="10.0.15" />
+    <PackageReference Include="OPCFoundation.NetStandard.Opc.Ua.Client" Version="2.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AndRod.Flangr.Infrastructure.OpcUa.Tests" />
+    <InternalsVisibleTo Include="AndRod.Flangr.Infrastructure.OpcUa.Benchmarks" />
+    <InternalsVisibleTo Include="AndRod.Flangr.Infrastructure.OpcUa.IntegrationTests" />
+  </ItemGroup>
+</Project>

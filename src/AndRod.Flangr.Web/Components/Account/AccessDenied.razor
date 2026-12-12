@@ -1,0 +1,10 @@
+@page "/access-denied"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@layout AccountLayout
+
+<PageTitle>Access denied · Flangr</PageTitle>
+
+<PopTitle Icon="@Icons.Material.Filled.Block" Kind="Flangr" Title="Access denied" Large />
+<MudText Class="mt-4">Your account does not have the role this page needs.</MudText>
+<MudButton Href="" Variant="Variant.Filled" Color="Color.Primary" Class="mt-6">Back to the overview</MudButton>

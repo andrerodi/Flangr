@@ -1,0 +1,172 @@
+@page "/settings/sign-in"
+@attribute [Authorize(Policy = "Admin")]
+@using AndRod.Flangr.Application.Security.Settings.GetSignInSettings
+@using AndRod.Flangr.Application.Security.Settings.UpdateSessionLimits
+@inject ScopedMediator Mediator
+@inject ISnackbar Snackbar
+
+<PageTitle>Sign-in · Flangr</PageTitle>
+
+<PopTitle Icon="@Icons.Material.Filled.VpnKey" Kind="Settings" Title="Sign-in" Large />
+
+<ErrorList Messages="_loadErrors" />
+
+@if (_view is null)
+{
+    @if (_loadErrors is null)
+    {
+        <MudProgressLinear Indeterminate Color="Color.Primary" Rounded Class="my-6" />
+    }
+}
+else
+{
+    @* ---------------------------------------------------------------- local accounts *@
+    <div class="@($"pop-panel {PopAccent.Route.Class()} mt-6")">
+        <div class="pop-panel-head">
+            <PopTitle Icon="@Icons.Material.Filled.Lock" Kind="Always on" Title="Local accounts" />
+            <MudSpacer />
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Href="/settings/users"
+                       EndIcon="@Icons.Material.Filled.ArrowForward">Users</MudButton>
+        </div>
+        <MudText Typo="Typo.body2" Class="mb-2">
+            @_view.LocalUserCount local @(_view.LocalUserCount == 1 ? "account" : "accounts"). Local accounts always work, so you
+            can always get in and fix the other settings.
+        </MudText>
+        <MudStack Row Wrap="Wrap.Wrap" Spacing="1">
+            @foreach (string admin in _view.LocalAdminNames)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Primary" Icon="@Icons.Material.Filled.AdminPanelSettings">@admin</MudChip>
+            }
+        </MudStack>
+    </div>
+
+    @* ---------------------------------------------------------------- session limits *@
+    <div class="@($"pop-panel {PopAccent.Route.Class()} mt-6 mb-6")">
+        <div class="pop-panel-head">
+            <PopTitle Icon="@Icons.Material.Filled.Timer" Kind="Session" Title="Automatic sign-out" />
+        </div>
+        <ErrorList Messages="_sessionErrors" />
+        <MudGrid Spacing="3">
+            <MudItem xs="12" md="6">
+                <MudSelect T="int" @bind-Value="_idleMinutes" Label="After inactivity">
+                    @foreach (int minutes in IdleOptions)
+                    {
+                        <MudSelectItem Value="@minutes">@Describe(minutes)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudSelect T="int" @bind-Value="_maxMinutes" Label="Always after">
+                    @foreach (int minutes in MaxOptions)
+                    {
+                        <MudSelectItem Value="@minutes">@Describe(minutes)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            @if (_idleMinutes == 0 || _maxMinutes == 0)
+            {
+                <MudItem xs="12">
+                    <MudAlert Severity="Severity.Warning" Dense>Off keeps an open tab signed in indefinitely.</MudAlert>
+                </MudItem>
+            }
+        </MudGrid>
+        <MudStack Row Class="mt-4">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="pop-button" Disabled="_sessionSaving" OnClick="SaveSessionAsync"
+                       StartIcon="@(_sessionSaving ? null : Icons.Material.Filled.Check)">@(_sessionSaving ? "Saving…" : "Save")</MudButton>
+        </MudStack>
+    </div>
+}
+
+@code {
+    private static readonly int[] IdleChoices = [15, 30, 60, 120, 240, 480, 720, 1440];
+    private static readonly int[] MaxChoices = [60, 240, 480, 720, 1440, 4320, 10080, 43200];
+
+    private SignInSettingsView? _view;
+    private IReadOnlyList<string>? _loadErrors;
+
+    // Session limits form; 0 means off.
+    private int _idleMinutes;
+    private int _maxMinutes;
+    private IReadOnlyList<string>? _sessionErrors;
+    private bool _sessionSaving;
+
+    private IEnumerable<int> IdleOptions => WithCurrent(IdleChoices, _view?.SessionLimits.IdleTimeout);
+
+    private IEnumerable<int> MaxOptions => WithCurrent(MaxChoices, _view?.SessionLimits.MaxSessionLength);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private static int Minutes(TimeSpan? limit) => limit is { } span ? (int)span.TotalMinutes : 0;
+
+    private static IEnumerable<int> WithCurrent(int[] choices, TimeSpan? current)
+    {
+        // A stored value that is not a choice stays visible, so opening the page never silently changes it.
+        List<int> all = [.. choices];
+        if (Minutes(current) is > 0 and var minutes && !all.Contains(minutes))
+        {
+            all.Add(minutes);
+            all.Sort();
+        }
+
+        all.Add(0);
+        return all;
+    }
+
+    private static string Describe(int minutes) =>
+        minutes switch
+        {
+            0 => "Off",
+            < 60 => $"{minutes} min",
+            _ when minutes % 1440 == 0 && minutes >= 2880 => $"{minutes / 1440} d",
+            _ when minutes % 60 == 0 => $"{minutes / 60} h",
+            _ => $"{minutes} min",
+        };
+
+    private async Task LoadAsync()
+    {
+        Result<SignInSettingsView> result = await Mediator.QueryAsync(new GetSignInSettingsQuery());
+        if (!result.IsSuccess)
+        {
+            _loadErrors = ResultMessages.Of(result);
+            return;
+        }
+
+        _loadErrors = null;
+        _view = result.Value;
+        ResetSession();
+    }
+
+    private void ResetSession()
+    {
+        _idleMinutes = Minutes(_view!.SessionLimits.IdleTimeout);
+        _maxMinutes = Minutes(_view.SessionLimits.MaxSessionLength);
+    }
+
+    private async Task SaveSessionAsync()
+    {
+        _sessionSaving = true;
+        _sessionErrors = null;
+        try
+        {
+            Ardalis.Result.IResult result = await Mediator.SendAsync(
+                new UpdateSessionLimitsCommand(
+                    _idleMinutes == 0 ? null : TimeSpan.FromMinutes(_idleMinutes),
+                    _maxMinutes == 0 ? null : TimeSpan.FromMinutes(_maxMinutes)
+                )
+            );
+            if (result.Status == ResultStatus.Ok)
+            {
+                Snackbar.Add("Automatic sign-out saved.", Severity.Success);
+                await LoadAsync();
+            }
+            else
+            {
+                _sessionErrors = ResultMessages.Of(result);
+            }
+        }
+        finally
+        {
+            _sessionSaving = false;
+        }
+    }
+}

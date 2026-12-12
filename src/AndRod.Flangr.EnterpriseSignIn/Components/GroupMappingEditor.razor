@@ -1,0 +1,74 @@
+@* Edits a list of group name to role mappings: one row per mapping, with add and remove. *@
+
+<div class="mapping-editor">
+    @foreach (MappingRow row in Rows)
+    {
+        MappingRow current = row;
+        <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-1">
+            <MudTextField T="string" @bind-Value="current.Group" Label="@GroupLabel" Variant="Variant.Outlined" Margin="Margin.Dense"
+                          Immediate Class="flex-grow-1" OnBlur="NotifyAsync" />
+            <MudIcon Icon="@Icons.Material.Filled.ArrowRightAlt" />
+            <MudSelect T="Role" Value="current.Role" Label="Role" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       Style="max-width: 160px" ValueChanged="r => RoleChangedAsync(current, r)">
+                @foreach (Role role in Enum.GetValues<Role>())
+                {
+                    <MudSelectItem Value="@role">@role</MudSelectItem>
+                }
+            </MudSelect>
+            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Remove mapping"
+                           OnClick="() => RemoveAsync(current)" />
+        </MudStack>
+    }
+    @if (Rows.Count == 0)
+    {
+        <MudText Typo="Typo.body2" Color="Color.Default" Class="mb-1">No mappings yet. Without a mapping nobody can sign in this way.</MudText>
+    }
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add"
+               OnClick="AddAsync">Add mapping</MudButton>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public List<MappingRow> Rows { get; set; } = [];
+
+    [Parameter]
+    public string GroupLabel { get; set; } = "Group";
+
+    /// <summary>Raised after every change of the rows.</summary>
+    [Parameter]
+    public EventCallback Changed { get; set; }
+
+    private Task NotifyAsync() => Changed.InvokeAsync();
+
+    private Task RoleChangedAsync(MappingRow row, Role role)
+    {
+        row.Role = role;
+        return NotifyAsync();
+    }
+
+    private Task AddAsync()
+    {
+        Rows.Add(new MappingRow());
+        return NotifyAsync();
+    }
+
+    private Task RemoveAsync(MappingRow row)
+    {
+        Rows.Remove(row);
+        return NotifyAsync();
+    }
+
+    /// <summary>One mapping being edited.</summary>
+    public sealed class MappingRow
+    {
+        public string Group { get; set; } = "";
+
+        public Role Role { get; set; } = Role.Viewer;
+
+        public static List<MappingRow> From(IEnumerable<GroupRoleMapping> mappings) =>
+            mappings.Select(m => new MappingRow { Group = m.Group, Role = m.Role }).ToList();
+
+        public static List<GroupRoleMapping> ToMappings(IEnumerable<MappingRow> rows) =>
+            rows.Select(r => new GroupRoleMapping(r.Group.Trim(), r.Role)).ToList();
+    }
+}

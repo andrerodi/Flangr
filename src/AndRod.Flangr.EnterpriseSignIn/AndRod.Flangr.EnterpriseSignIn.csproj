@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <!-- Copies its private dependencies next to it, as a plugin folder holds them. -->
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <!-- dotnet ef loads this plugin from its own output folder, which then needs the host's assemblies too:
+         run it as `EF_DESIGN=true dotnet ef ...`, then delete bin and obj. -->
+    <HostAssembliesCopied Condition="'$(EF_DESIGN)' == 'true'">true</HostAssembliesCopied>
+    <HostAssembliesCopied Condition="'$(HostAssembliesCopied)' == ''">false</HostAssembliesCopied>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The host's assemblies: compiled against, never copied, so the host's copy is shared. -->
+    <ProjectReference Include="..\AndRod.Flangr.Plugins\AndRod.Flangr.Plugins.csproj">
+      <Private>$(HostAssembliesCopied)</Private>
+      <ExcludeAssets Condition="'$(HostAssembliesCopied)' != 'true'">runtime</ExcludeAssets>
+    </ProjectReference>
+    <ProjectReference Include="..\AndRod.Flangr.Application\AndRod.Flangr.Application.csproj">
+      <Private>$(HostAssembliesCopied)</Private>
+      <ExcludeAssets Condition="'$(HostAssembliesCopied)' != 'true'">runtime</ExcludeAssets>
+    </ProjectReference>
+    <ProjectReference Include="..\AndRod.Flangr.Infrastructure\AndRod.Flangr.Infrastructure.csproj">
+      <Private>$(HostAssembliesCopied)</Private>
+      <ExcludeAssets Condition="'$(HostAssembliesCopied)' != 'true'">runtime</ExcludeAssets>
+    </ProjectReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AndRod.Flangr.EnterpriseSignIn.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- LDAP for Active Directory: a private dependency, copied into the plugin's folder. -->
+    <PackageReference Include="System.DirectoryServices.Protocols" Version="10.0.0" />
+    <!-- The OpenID Connect handler and its token libraries: private dependencies, copied into the plugin's folder. -->
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.15" />
+    <PackageReference Include="MudBlazor" Version="9.14.0">
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
+    <!--
+      EF Core. dotnet ef loads the plugin's own output folder, so these DLLs are copied there for it; the host's copies
+      are what a running gateway uses, and the test build leaves EF out of the plugin folder it installs.
+    -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15">
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+</Project>

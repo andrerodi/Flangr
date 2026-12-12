@@ -1,0 +1,125 @@
+@using AndRod.Flangr.Application.DataSources.Plugin
+@using AndRod.Flangr.Application.DataSources.Plugin.CreatePluginDataSource
+@using AndRod.Flangr.Application.DataSources.Plugin.GetPluginDataSource
+@using AndRod.Flangr.Application.DataSources.Plugin.UpdatePluginDataSource
+@using AndRod.Flangr.Domain.DataSources
+@using AndRod.Flangr.Plugins.DataSources
+@inherits EditDialogBase
+@inject ScopedMediator Mediator
+@inject DataSourceKinds Kinds
+@inject ISnackbar Snackbar
+
+@* Creates a data source of a plugin's kind, or edits its name and settings. The settings form is the plugin's. *@
+
+<EditDialogFrame Accent="PopAccent.Source" Icon="@(_kind?.Icon ?? Icons.Material.Filled.Extension)"
+                 Kind="@($"{_kind?.DisplayName ?? "Plugin"} source")"
+                 Loading="IsLoading" Saving="IsSaving" Errors="Errors" OnSave="SaveAsync">
+    @if (_kind is not null && _settings is not null)
+    {
+        <DialogSection Title="Source" Icon="@Icons.Material.Filled.Label">
+            <MudTextField @bind-Value="_name" Label="Name" Required Immediate
+                          HelperText="3 to 100 letters, digits, spaces, '-' or '_'" />
+        </DialogSection>
+        <DialogSection Title="Settings" Icon="@Icons.Material.Filled.Tune">
+            <DynamicComponent Type="_kind.FormType" Parameters="FormParameters()" />
+        </DialogSection>
+    }
+</EditDialogFrame>
+
+@code {
+    /// <summary>The data source to edit; <c>null</c> to create one of <see cref="PluginType"/>.</summary>
+    [Parameter]
+    public DataSourceId? Id { get; set; }
+
+    /// <summary>
+    /// The kind of the new data source, see <see cref="DataSourceKind.PluginType"/>; unused when editing.
+    /// </summary>
+    [Parameter]
+    public string? PluginType { get; set; }
+
+    private DataSourceKind? _kind;
+    private object? _settings;
+    private long _version;
+    private string _name = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id is { } id)
+        {
+            Result<PluginDataSourceDetails> details = await Mediator.QueryAsync(new GetPluginDataSourceQuery(id));
+
+            if (details.IsSuccess)
+            {
+                PluginDataSourceDetails source = details.Value;
+                _version = source.Version;
+                _name = source.Name;
+                _settings = source.Settings;
+                _kind = KindOf(source.PluginType);
+            }
+            else
+            {
+                Errors = ResultMessages.Of(details);
+            }
+        }
+        else if (PluginType is not null && Kinds.Service(PluginType) is { } service && Kinds.StateOf(PluginType).IsOn)
+        {
+            _kind = KindOf(PluginType);
+            _settings = service.NewSettings();
+        }
+        else
+        {
+            Errors = [Kinds.StateOf(PluginType ?? "").Reason ?? DataSourceKinds.NotInstalled.Reason!];
+        }
+
+        if (_kind is null && Errors is null)
+        {
+            Errors = [DataSourceKinds.NotInstalled.Reason!];
+        }
+
+        IsLoading = false;
+    }
+
+    private DataSourceKind? KindOf(string pluginType) => Kinds.All.FirstOrDefault(k => k.PluginType == pluginType);
+
+    private Dictionary<string, object?> FormParameters() =>
+        new()
+        {
+            [nameof(DataSourceSettingsForm<object>.Settings)] = _settings,
+            [nameof(DataSourceSettingsForm<object>.HasStoredSettings)] = Id is not null,
+        };
+
+    private Task SaveAsync()
+    {
+        if (_kind is null || _settings is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        return SaveAndCloseAsync(async () =>
+        {
+            if (Id is { } id)
+            {
+                Result updated = await Mediator.SendAsync(
+                    new UpdatePluginDataSourceCommand(id, _version, _name, _settings)
+                );
+                ShowWarning(updated.IsSuccess, updated.SuccessMessage);
+                return updated;
+            }
+
+            Result<DataSourceId> created = await Mediator.SendAsync(
+                new CreatePluginDataSourceCommand(_kind.PluginType, _name, _settings)
+            );
+            ShowWarning(created.IsSuccess, created.SuccessMessage);
+            return created;
+        });
+    }
+
+    /// <summary>Shows the plugin's warning, which a successful save carries as its success message.</summary>
+    private void ShowWarning(bool saved, string? successMessage)
+    {
+        if (saved && !string.IsNullOrEmpty(successMessage))
+        {
+            Snackbar.Add(successMessage, Severity.Warning);
+        }
+    }
+}

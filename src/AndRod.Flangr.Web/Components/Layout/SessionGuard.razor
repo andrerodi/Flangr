@@ -1,0 +1,72 @@
+@using AndRod.Flangr.Application.Security
+@using AndRod.Flangr.Web.Security
+@implements IAsyncDisposable
+@inject AuthenticationStateProvider AuthState
+@inject NavigationManager Navigation
+@inject SessionActivity Activity
+@inject IJSRuntime JS
+
+@code {
+    private DotNetObjectReference<SessionGuard>? _self;
+    private bool _started;
+    private string? _sessionId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        AuthenticationState state = await AuthState.GetAuthenticationStateAsync();
+        _sessionId = state.User.FindFirst(SessionClaims.SESSION_ID)?.Value;
+        AuthState.AuthenticationStateChanged += OnAuthenticationStateChanged;
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _sessionId is not null)
+        {
+            _self = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("flangrSessionActivity.start", _self);
+            _started = true;
+        }
+    }
+
+    [JSInvokable]
+    public void Touch()
+    {
+        if (_sessionId is not null)
+        {
+            Activity.Touch(_sessionId);
+        }
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => Touch();
+
+    private void OnAuthenticationStateChanged(Task<AuthenticationState> task) =>
+        _ = InvokeAsync(async () =>
+        {
+            AuthenticationState state = await task;
+            if (_sessionId is not null && state.User.Identity?.IsAuthenticated != true)
+            {
+                _sessionId = null; // the session is over: nothing from here on counts as activity
+                Navigation.NavigateTo("/account/expired", forceLoad: true);
+            }
+        });
+
+    public async ValueTask DisposeAsync()
+    {
+        AuthState.AuthenticationStateChanged -= OnAuthenticationStateChanged;
+        Navigation.LocationChanged -= OnLocationChanged;
+        try
+        {
+            if (_started)
+            {
+                await JS.InvokeVoidAsync("flangrSessionActivity.stop");
+            }
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or InvalidOperationException)
+        {
+            // The circuit is gone; nothing to clean up in the browser.
+        }
+
+        _self?.Dispose();
+    }
+}

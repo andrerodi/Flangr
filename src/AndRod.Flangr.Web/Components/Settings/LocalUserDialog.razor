@@ -1,0 +1,119 @@
+@using AndRod.Flangr.Application.Users.CreateLocalUser
+@using AndRod.Flangr.Application.Users.GetLocalUsers
+@using AndRod.Flangr.Application.Users.UpdateLocalUser
+@using AndRod.Flangr.Application.Users
+@using AndRod.Flangr.Domain.Security
+@inherits EditDialogBase
+@inject ScopedMediator Mediator
+@inject IEnumerable<IUserNameClashCheck> ClashChecks
+@inject ILogger<LocalUserDialog> Logger
+
+@* Creates or edits a local account. The user name is fixed once created; the password is set only on create. *@
+
+<EditDialogFrame Accent="PopAccent.Route" Icon="@Icons.Material.Filled.ManageAccounts" Kind="Local account"
+                 Loading="IsLoading" Saving="IsSaving" Errors="Errors" OnSave="SaveAsync">
+    <DialogSection Title="Account" Icon="@Icons.Material.Filled.Badge">
+        <MudTextField @bind-Value="_userName" Label="User name" Required Immediate ReadOnly="@(User is not null)"
+                      OnBlur="CheckClashAsync" autocomplete="off" />
+        @foreach (string warning in _warnings)
+        {
+            <MudAlert Severity="Severity.Warning" Dense>@warning</MudAlert>
+        }
+        <MudTextField @bind-Value="_displayName" Label="Display name" Required Immediate />
+        <MudSelect T="Role" @bind-Value="_role" Label="Role" Required>
+            @foreach (Role role in Enum.GetValues<Role>())
+            {
+                <MudSelectItem T="Role" Value="role">@role</MudSelectItem>
+            }
+        </MudSelect>
+        @if (User is not null)
+        {
+            <MudSwitch T="bool" @bind-Value="_isEnabled" Label="Enabled" Color="Color.Primary" />
+        }
+    </DialogSection>
+    @if (User is null)
+    {
+        <DialogSection Title="Password" Icon="@Icons.Material.Filled.Key">
+            <MudTextField @bind-Value="_password" Label="Password" InputType="InputType.Password" Required Immediate
+                          autocomplete="new-password" HelperText="At least 12 characters" />
+        </DialogSection>
+    }
+</EditDialogFrame>
+
+@code {
+    /// <summary>The account to edit; <c>null</c> to create one.</summary>
+    [Parameter]
+    public LocalUserRow? User { get; set; }
+
+    private string _userName = "";
+    private string _displayName = "";
+    private Role _role = Role.Viewer;
+    private bool _isEnabled = true;
+    private string _password = "";
+    private IReadOnlyList<string> _warnings = [];
+
+    protected override void OnInitialized()
+    {
+        if (User is { } user)
+        {
+            _userName = user.UserName;
+            _displayName = user.DisplayName;
+            _role = user.Role;
+            _isEnabled = user.IsEnabled;
+        }
+
+        IsLoading = false;
+    }
+
+    private async Task CheckClashAsync()
+    {
+        if (User is not null || string.IsNullOrWhiteSpace(_userName))
+        {
+            _warnings = [];
+            return;
+        }
+
+        // The checks only warn: a slow, failing or broken one (say, of a plugin that failed to start) must never stall
+        // or break the dialog, as admins create local accounts exactly when other sign-in is broken.
+        using CancellationTokenSource timeout = new(ClashCheckTimeout);
+        List<string> warnings = [];
+        foreach (IUserNameClashCheck check in ClashChecks)
+        {
+            try
+            {
+                if (await check.FindClashAsync(_userName.Trim(), timeout.Token) is { } warning)
+                {
+                    warnings.Add(warning);
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(
+                    ex,
+                    "The user name check {Check} failed; it shows no warning.",
+                    check.GetType().FullName
+                );
+            }
+        }
+
+        _warnings = warnings;
+    }
+
+    private static readonly TimeSpan ClashCheckTimeout = TimeSpan.FromSeconds(5);
+
+    private Task SaveAsync() =>
+        SaveAndCloseAsync(async () =>
+        {
+            if (User is { } user)
+            {
+                return await Mediator.SendAsync(new UpdateLocalUserCommand(user.Id, _displayName, _role, _isEnabled));
+            }
+
+            Ardalis.Result.IResult created = await Mediator.SendAsync(
+                new CreateLocalUserCommand(_userName, _displayName, _role, _password)
+            );
+            // Never render the password again; after an error the user retypes it.
+            _password = "";
+            return created;
+        });
+}

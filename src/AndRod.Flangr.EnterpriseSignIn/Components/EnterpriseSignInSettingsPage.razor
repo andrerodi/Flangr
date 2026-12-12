@@ -1,0 +1,377 @@
+@page "/settings/enterprise-sign-in"
+@attribute [Authorize(Policy = nameof(Role.Admin))]
+@using MappingRow = AndRod.Flangr.EnterpriseSignIn.Components.GroupMappingEditor.MappingRow
+@inject EnterpriseSettingsService Service
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>Enterprise sign-in · Flangr</PageTitle>
+
+<PopTitle Icon="@Icons.Material.Filled.Badge" Kind="Settings" Title="Enterprise sign-in" Large />
+
+@if (_view is null)
+{
+    <MudProgressLinear Indeterminate Color="Color.Primary" Rounded Class="my-6" />
+}
+else
+{
+    @* ---------------------------------------------------------------- active directory *@
+    <div class="pop-panel pop-source mt-6">
+        <div class="pop-panel-head">
+            <PopTitle Icon="@Icons.Material.Filled.Dns" Kind="Sign-in method" Title="Active Directory" />
+            <MudSpacer />
+            <MudSwitch T="bool" @bind-Value="_adEnabled" Color="Color.Success" Label="@(_adEnabled ? "On" : "Off")" />
+        </div>
+        <ErrorList Messages="_adErrors" />
+        <MudGrid Spacing="3">
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_adHost" Label="Server" Immediate Placeholder="dc01.customer.local" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <MudNumericField T="int" @bind-Value="_adPort" Label="Port" Min="1" Max="65535" HideSpinButtons />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <MudSelect T="DirectorySecurity" @bind-Value="_adSecurity" Label="Security">
+                    <MudSelectItem Value="DirectorySecurity.Ldaps">LDAPS</MudSelectItem>
+                    <MudSelectItem Value="DirectorySecurity.StartTls">StartTLS</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_adSearchBase" Label="Search base" Immediate Placeholder="DC=customer,DC=local" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_adAccount" Label="Service account" Immediate Placeholder="svc-flangr" autocomplete="off" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                @* Never filled with the stored password: it is only said to be there. *@
+                <MudTextField @bind-Value="_adPassword" Label="Service account password" InputType="InputType.Password" Immediate
+                              autocomplete="new-password"
+                              Placeholder="@(_view.ActiveDirectory.HasPassword ? "unchanged" : null)"
+                              HelperText="@(AdServerChanged ? "Changing the server requires the password again." : null)" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudText Typo="Typo.subtitle2" Class="mb-1">Groups to roles</MudText>
+                <GroupMappingEditor Rows="_adMappings" GroupLabel="Group name" />
+            </MudItem>
+        </MudGrid>
+        <MudStack Row Class="mt-4" Spacing="2" Wrap="Wrap.Wrap">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="pop-button" Disabled="_adSaving" OnClick="SaveAdAsync"
+                       StartIcon="@(_adSaving ? null : Icons.Material.Filled.Check)">@(_adSaving ? "Saving…" : "Save")</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_adSaving" OnClick="TestAdAsync"
+                       StartIcon="@Icons.Material.Filled.PlayArrow">Test with a user…</MudButton>
+        </MudStack>
+    </div>
+
+    @* ---------------------------------------------------------------- openid connect *@
+    <div class="pop-panel pop-target mt-6 mb-6">
+        <div class="pop-panel-head">
+            <PopTitle Icon="@Icons.Material.Filled.Badge" Kind="Sign-in method" Title="OpenID Connect" />
+            <MudSpacer />
+            <MudSwitch T="bool" @bind-Value="_oidcEnabled" Color="Color.Success" Label="@(_oidcEnabled ? "On" : "Off")" />
+        </div>
+        <ErrorList Messages="_oidcErrors" />
+        <MudGrid Spacing="3">
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_oidcName" Label="Button text" Immediate Placeholder="Sign in with Microsoft" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_oidcAuthority" Label="Authority" Immediate
+                              Placeholder="https://login.microsoftonline.com/<tenant>/v2.0" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_oidcClientId" Label="Client id" Immediate autocomplete="off" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                @* Never filled with the stored secret: it is only said to be there. *@
+                <MudTextField @bind-Value="_oidcSecret" Label="Client secret" InputType="InputType.Password" Immediate
+                              autocomplete="new-password"
+                              Placeholder="@(_view.Oidc.HasSecret ? "unchanged" : null)"
+                              HelperText="@(OidcAuthorityChanged ? "Changing the authority requires the client secret again." : null)" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_oidcScopes" Label="Extra scopes" Immediate HelperText="Separated by spaces." />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_oidcRoleClaim" Label="Role claim" Immediate Placeholder="groups" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudText Typo="Typo.subtitle2" Class="mb-1">Groups to roles</MudText>
+                <GroupMappingEditor Rows="_oidcMappings" GroupLabel="Group or claim value" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudText Typo="Typo.subtitle2" Class="mb-1">Redirect URLs for IT</MudText>
+                <MudStack Spacing="2">
+                    <MudTextField T="string" Value="@RedirectUrl" Label="Sign-in redirect URL" ReadOnly Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ContentCopy"
+                                  OnAdornmentClick="() => CopyAsync(RedirectUrl)" AdornmentAriaLabel="Copy" />
+                    <MudTextField T="string" Value="@LogoutUrl" Label="Sign-out redirect URL" ReadOnly Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ContentCopy"
+                                  OnAdornmentClick="() => CopyAsync(LogoutUrl)" AdornmentAriaLabel="Copy" />
+                </MudStack>
+            </MudItem>
+            <MudItem xs="12">
+                <MudAlert Severity="Severity.Info" Dense>
+                    Entra ID sends group object ids, not names. Map the ids, or use app roles for users in very many groups.
+                </MudAlert>
+            </MudItem>
+        </MudGrid>
+        <MudStack Row Class="mt-4" Spacing="2" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="pop-button" Disabled="_oidcSaving" OnClick="SaveOidcAsync"
+                       StartIcon="@(_oidcSaving ? null : Icons.Material.Filled.Check)">@(_oidcSaving ? "Saving…" : "Save")</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Href="/account/oidc/test" Target="_blank"
+                       Disabled="@(!CanTestOidc)" StartIcon="@Icons.Material.Filled.OpenInNew">Test sign-in</MudButton>
+            @if (!CanTestOidc)
+            {
+                <MudText Typo="Typo.body2">Save an authority and a client id first.</MudText>
+            }
+            else if (OidcDirty)
+            {
+                <MudText Typo="Typo.body2">Test sign-in uses the saved settings. Save first.</MudText>
+            }
+        </MudStack>
+    </div>
+}
+
+@code {
+    private View? _view;
+
+    // Active Directory form.
+    private bool _adEnabled;
+    private string _adHost = "";
+    private int _adPort = 636;
+    private DirectorySecurity _adSecurity;
+    private string _adSearchBase = "";
+    private string _adAccount = "";
+    private string _adPassword = "";
+    private List<MappingRow> _adMappings = [];
+    private IReadOnlyList<string>? _adErrors;
+    private bool _adSaving;
+
+    // OpenID Connect form.
+    private bool _oidcEnabled;
+    private string _oidcName = "";
+    private string _oidcAuthority = "";
+    private string _oidcClientId = "";
+    private string _oidcSecret = "";
+    private string _oidcScopes = "";
+    private string _oidcRoleClaim = "";
+    private List<MappingRow> _oidcMappings = [];
+    private IReadOnlyList<string>? _oidcErrors;
+    private bool _oidcSaving;
+
+    private string RedirectUrl => Navigation.BaseUri + "signin-oidc";
+
+    private string LogoutUrl => Navigation.BaseUri + "signout-callback-oidc";
+
+    private bool AdServerChanged =>
+        _view is { ActiveDirectory: { HasPassword: true } ad }
+        && (!string.Equals(_adHost.Trim(), ad.Host, StringComparison.OrdinalIgnoreCase) || _adPort != ad.Port || _adSecurity != ad.Security);
+
+    private bool OidcAuthorityChanged =>
+        _view is { Oidc: { HasSecret: true } oidc }
+        && !string.Equals(_oidcAuthority.Trim(), oidc.Authority.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The test uses the saved settings, so it needs a saved authority and client id.</summary>
+    private bool CanTestOidc => _view is { Oidc: var oidc } && oidc.Authority.Length > 0 && oidc.ClientId.Length > 0;
+
+    private bool OidcDirty =>
+        _view is { Oidc: var o }
+        && (
+            _oidcEnabled != o.Enabled
+            || _oidcName != o.DisplayName
+            || _oidcAuthority != o.Authority
+            || _oidcClientId != o.ClientId
+            || !string.IsNullOrWhiteSpace(_oidcSecret)
+            || _oidcScopes != o.Scopes
+            || _oidcRoleClaim != o.RoleClaim
+            || !MappingRow.ToMappings(_oidcMappings).SequenceEqual(o.Mappings)
+        );
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _view = View.Of(await Service.GetAsync(CancellationToken.None));
+        ResetAd();
+        ResetOidc();
+    }
+
+    private void ResetAd()
+    {
+        AdView ad = _view!.ActiveDirectory;
+        _adEnabled = ad.Enabled;
+        _adHost = ad.Host;
+        _adPort = ad.Port;
+        _adSecurity = ad.Security;
+        _adSearchBase = ad.SearchBase;
+        _adAccount = ad.ServiceAccount;
+        _adPassword = "";
+        _adMappings = MappingRow.From(ad.Mappings);
+    }
+
+    private void ResetOidc()
+    {
+        OidcView o = _view!.Oidc;
+        _oidcEnabled = o.Enabled;
+        _oidcName = o.DisplayName;
+        _oidcAuthority = o.Authority;
+        _oidcClientId = o.ClientId;
+        _oidcSecret = "";
+        _oidcScopes = o.Scopes;
+        _oidcRoleClaim = o.RoleClaim;
+        _oidcMappings = MappingRow.From(o.Mappings);
+    }
+
+    private ActiveDirectorySettingsInput AdInput() =>
+        new(_adEnabled, _adHost, _adPort, _adSecurity, _adSearchBase, _adAccount, _adPassword, MappingRow.ToMappings(_adMappings));
+
+    private async Task SaveAdAsync()
+    {
+        _adSaving = true;
+        _adErrors = null;
+        try
+        {
+            Result result = await Service.UpdateActiveDirectoryAsync(AdInput(), CancellationToken.None);
+            // Never render a password again; after an error it is retyped.
+            _adPassword = "";
+            if (result.IsSuccess)
+            {
+                Snackbar.Add("Active Directory settings saved.", Severity.Success);
+                await LoadAsync();
+            }
+            else
+            {
+                _adErrors = ResultMessages.Of(result);
+            }
+        }
+        finally
+        {
+            _adSaving = false;
+        }
+    }
+
+    private async Task TestAdAsync()
+    {
+        DialogParameters<ActiveDirectoryTestDialog> parameters = new() { { x => x.Settings, AdInput() } };
+        // The options of the core's dialogs.
+        DialogOptions options = new()
+        {
+            MaxWidth = MaxWidth.Small,
+            FullWidth = true,
+            CloseButton = true,
+            CloseOnEscapeKey = true,
+            BackdropClick = false,
+        };
+        IDialogReference dialog = await DialogService.ShowAsync<ActiveDirectoryTestDialog>("Test with a user", parameters, options);
+        await dialog.Result;
+        // The password was used for the test; the field starts empty again.
+        _adPassword = "";
+    }
+
+    private async Task SaveOidcAsync()
+    {
+        _oidcSaving = true;
+        _oidcErrors = null;
+        try
+        {
+            Result result = await Service.UpdateOidcAsync(
+                new OidcSettingsInput(
+                    _oidcEnabled,
+                    _oidcName,
+                    _oidcAuthority,
+                    _oidcClientId,
+                    _oidcSecret,
+                    _oidcScopes,
+                    _oidcRoleClaim,
+                    MappingRow.ToMappings(_oidcMappings)
+                ),
+                CancellationToken.None
+            );
+            _oidcSecret = "";
+            if (result.IsSuccess)
+            {
+                Snackbar.Add("OpenID Connect settings saved.", Severity.Success);
+                await LoadAsync();
+            }
+            else
+            {
+                _oidcErrors = ResultMessages.Of(result);
+            }
+        }
+        finally
+        {
+            _oidcSaving = false;
+        }
+    }
+
+    private async Task CopyAsync(string text)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+            Snackbar.Add("Copied.", Severity.Success);
+        }
+        catch (JSException)
+        {
+            Snackbar.Add("Copying is not available here. Select the text and copy it.", Severity.Warning);
+        }
+    }
+
+    // What the page keeps of the stored settings: everything but the secrets, of which only whether one is set.
+    // The service returns them in clear text; the page drops them at once so no render can show them.
+
+    private sealed record AdView(
+        bool Enabled,
+        string Host,
+        int Port,
+        DirectorySecurity Security,
+        string SearchBase,
+        string ServiceAccount,
+        bool HasPassword,
+        IReadOnlyList<GroupRoleMapping> Mappings
+    );
+
+    private sealed record OidcView(
+        bool Enabled,
+        string DisplayName,
+        string Authority,
+        string ClientId,
+        bool HasSecret,
+        string Scopes,
+        string RoleClaim,
+        IReadOnlyList<GroupRoleMapping> Mappings
+    );
+
+    private sealed record View(AdView ActiveDirectory, OidcView Oidc)
+    {
+        public static View Of(EnterpriseSnapshot stored)
+        {
+            ActiveDirectorySettings ad = stored.ActiveDirectory;
+            OidcSettings o = stored.Oidc;
+            return new View(
+                new AdView(
+                    ad.Enabled,
+                    ad.Host,
+                    ad.Port,
+                    ad.Security,
+                    ad.SearchBase,
+                    ad.ServiceAccount,
+                    !ad.ServiceAccountPassword.IsEmpty,
+                    ad.Mappings
+                ),
+                new OidcView(
+                    o.Enabled,
+                    o.DisplayName,
+                    o.Authority,
+                    o.ClientId,
+                    !o.ClientSecret.IsEmpty,
+                    o.Scopes,
+                    o.RoleClaim,
+                    o.Mappings
+                )
+            );
+        }
+    }
+}
