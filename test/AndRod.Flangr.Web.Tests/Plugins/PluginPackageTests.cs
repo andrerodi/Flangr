@@ -209,8 +209,11 @@ public sealed class PluginPackageTests : IDisposable
         AssertRefused(Stage(Zip(".hidden.dll", ".hidden.deps.json")), "Invalid plugin name: .hidden.");
     }
 
+    // A stored entry that declares 1 byte but holds 1 MB. Up to .NET 10.0.15 the entry stream returns all of it and
+    // the unpacker refuses the zip; from 10.0.16 the stream itself stops at the declared length. Either way, no
+    // more than the declared size may reach the disk.
     [Fact]
-    public void Stage_RefusesEntryLargerThanItDeclares()
+    public void Stage_NeverUnpacksMoreThanAnEntryDeclares()
     {
         MemoryStream zip = RawZip(
             Honest("Acme.Extra.dll"),
@@ -218,7 +221,16 @@ public sealed class PluginPackageTests : IDisposable
             ("big.bin", new byte[1024 * 1024], 1, 0)
         );
 
-        AssertRefused(Stage(zip), "The plugin is too large unpacked.");
+        Result<string> result = Stage(zip);
+
+        if (result.IsSuccess)
+        {
+            Assert.True(new FileInfo(Path.Combine(Pending, "Acme.Extra", "big.bin")).Length <= 1);
+        }
+        else
+        {
+            AssertRefused(result, "The plugin is too large unpacked.");
+        }
     }
 
     [Fact]

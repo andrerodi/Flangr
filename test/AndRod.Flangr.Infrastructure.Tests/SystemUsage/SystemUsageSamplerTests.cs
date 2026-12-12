@@ -47,6 +47,10 @@ public sealed class SystemUsageSamplerTests : IDisposable
     [Fact]
     public void TakeSample_ReadsTheRuntimeInstruments()
     {
+        // The GC heap size is that of the last collection: 0 until the process collected once, which on a machine
+        // with much memory may not have happened yet when this test runs.
+        GC.Collect();
+
         SystemUsageSample sample = _sampler.TakeSample();
 
         Assert.Equal(_time.GetUtcNow(), sample.Timestamp);
