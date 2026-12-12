@@ -12,6 +12,6 @@ public interface ISetupCode
     /// <summary>Whether <paramref name="code"/> is the current code, ignoring case and dashes. Always false when inactive.</summary>
     bool Matches(string code);
 
-    /// <summary>Uses the code up: it stops matching and its file is deleted.</summary>
+    /// <summary>Uses the code up: it stops matching. The caller deletes the stored <see cref="PendingSetupCode"/>.</summary>
     void Consume();
 }

@@ -73,8 +73,37 @@ if [[ ! -e $APP_DIR/appsettings.Production.json ]]; then
     echo "Installed the sample $APP_DIR/appsettings.Production.json: edit it for this installation."
 fi
 
+# Older versions kept the setup code in a file; it is in the database now.
+rm -f "$DATA_DIR/setup-code.txt"
+
 install -m 644 "$here/flangr.service" "$SERVICE"
 systemctl daemon-reload
 systemctl enable --now flangr
 
-echo "Flangr is running. Follow the log with: journalctl -u flangr -f"
+# On a fresh install the app logs a one-time setup code for the first administrator: wait for the start to finish
+# and show it here, so nobody has to look for it.
+invocation=$(systemctl show -p InvocationID --value flangr)
+app_log() { journalctl -q -o cat _SYSTEMD_INVOCATION_ID="$invocation"; }
+setup_code=""
+for _ in $(seq 60); do
+    log=$(app_log)
+    setup_code=$(grep -o 'Setup code: [A-Z0-9-]*' <<<"$log" | head -n 1 | cut -d' ' -f3)
+    if [[ -n $setup_code ]] || grep -q -e 'Application started' -e 'no administrator exists' <<<"$log"; then
+        break
+    fi
+    if systemctl is-failed --quiet flangr; then
+        fail "Flangr did not start. See the log: journalctl -u flangr -e"
+    fi
+    sleep 1
+done
+
+echo "Flangr is running. Open https://$(hostname -f 2>/dev/null || hostname):5031"
+if [[ -n $setup_code ]]; then
+    echo
+    echo "    Setup code: $setup_code"
+    echo
+    echo "Enter it on the first visit to create the administrator. It works once."
+elif grep -q 'no administrator exists' <<<"$(app_log)"; then
+    echo "No administrator exists yet. The setup code was shown when it was created: journalctl -u flangr | grep 'Setup code:'"
+fi
+echo "Follow the log with: journalctl -u flangr -f"

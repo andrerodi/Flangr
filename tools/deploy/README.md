@@ -97,18 +97,29 @@ Updating an installation that ran before sign-in existed:
 
 ## First start
 
-When no enabled administrator exists, the app creates a one-time setup code at startup. Read it from the log or
-from the data folder:
+When no enabled administrator exists, the app creates a one-time setup code at startup. `install.sh` waits for
+the start and prints it:
 
-```sh
-journalctl -u flangr | grep "Setup code"
-sudo cat /var/lib/flangr/setup-code.txt
+```
+    Setup code: XXXXX-XXXXX
 ```
 
-The log line reads `First start: no administrator exists. Setup code: XXXXX-XXXXX (also in <path>)`. Open the
-app over HTTPS, enter the code, and create the administrator. The code works once, and the file is deleted after
-that. The file is only readable by the `flangr` user and root. If the app restarts before an administrator
-exists, a new code is created.
+Open the app over HTTPS, enter the code, and create the administrator. The code works once. The database keeps
+only a hash of it, so the same code still works if the app restarts before an administrator exists, and a copy of
+the database does not reveal it. The code itself is written to the log once, when it is created:
+
+```sh
+journalctl -u flangr | grep "Setup code:"
+```
+
+If that log line is gone (e.g. the journal was rotated), delete the stored code and restart: the app then creates
+and logs a new one.
+
+```sh
+sudo -u flangr sqlite3 /var/lib/flangr/flangr.db "DELETE FROM SetupCodes;"
+sudo systemctl restart flangr
+journalctl -u flangr | grep "Setup code:"
+```
 
 Then sign in and open **Settings → Users** to add people, and **Settings → Sign-in** for session limits.
 
@@ -206,7 +217,7 @@ sudo cp /var/lib/flangr/flangr.db /var/lib/flangr/flangr.db.bak
 sudo -u flangr sqlite3 /var/lib/flangr/flangr.db \
   "UPDATE AspNetUsers SET IsEnabled = 0 WHERE Role = 'Admin';"
 sudo systemctl start flangr
-journalctl -u flangr | grep "Setup code"
+journalctl -u flangr | grep "Setup code:"
 ```
 
 Enter the setup code and create a new administrator. The disabled accounts stay in **Settings → Users**, where

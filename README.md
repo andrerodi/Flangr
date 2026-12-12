@@ -23,11 +23,7 @@ On a Linux server with systemd:
    ```
 
 3. **Create the administrator:** open `https://<server>:5031`, continue past the browser's certificate warning,
-   and enter the setup code from:
-
-   ```sh
-   sudo cat /var/lib/flangr/setup-code.txt
-   ```
+   and enter the setup code that `install.sh` printed at the end.
 
 4. **Back up `/etc/flangr/dp-cert.pfx`** somewhere safe, apart from the server. Without it, the passwords Flangr
    stores (e.g. for PLCs) cannot be read again.

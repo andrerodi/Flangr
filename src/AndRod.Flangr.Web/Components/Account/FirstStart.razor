@@ -102,7 +102,7 @@ else
         <EditForm Model="Code" FormName="code" OnValidSubmit="CheckCode" class="pop-account-form">
             <DataAnnotationsValidator />
             <label>
-                <span class="pop-account-label">Setup code (find it in the log or in setup-code.txt in the data folder)</span>
+                <span class="pop-account-label">Setup code (shown at the end of the install, or in the log)</span>
                 <InputText @bind-Value="Code.SetupCode" class="pop-account-input" placeholder="XXXXX-XXXXX"
                            autocomplete="off" autofocus />
                 <ValidationMessage For="() => Code.SetupCode" class="pop-account-invalid" />

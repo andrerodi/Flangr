@@ -39,18 +39,17 @@ public static class LocalAccountsDI
     }
 
     /// <summary>
-    /// Adds the one-time setup code for the first administrator, kept in <paramref name="dataDirectory"/>. Call
-    /// <see cref="SetupCodeFile.EnsureAsync"/> once the database is migrated.
+    /// Adds the one-time setup code for the first administrator, stored in the <see cref="AppDbContext"/>. Call
+    /// <see cref="SetupCodeStore.EnsureAsync"/> once the database is migrated.
     /// </summary>
-    public static IServiceCollection AddSetupCode(this IServiceCollection services, string dataDirectory)
+    public static IServiceCollection AddSetupCode(this IServiceCollection services)
     {
-        services.AddSingleton(sp => new SetupCodeFile(
-            dataDirectory,
+        services.AddSingleton(sp => new SetupCodeStore(
             sp.GetRequiredService<IServiceScopeFactory>(),
-            sp.GetRequiredService<ILogger<SetupCodeFile>>(),
+            sp.GetRequiredService<ILogger<SetupCodeStore>>(),
             sp.GetService<TimeProvider>() ?? TimeProvider.System
         ));
-        services.AddSingleton<ISetupCode>(sp => sp.GetRequiredService<SetupCodeFile>());
+        services.AddSingleton<ISetupCode>(sp => sp.GetRequiredService<SetupCodeStore>());
         return services;
     }
 }
