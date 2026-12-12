@@ -76,7 +76,8 @@ public sealed class ConnectionLossTests : IAsyncLifetime
         await using IDataSourceConnector connector = await ConnectAsync(
             TestClient.CreateSource(_server, [TestOpcUaServer.PathOf(Temperature)], "operator", "operator-password")
         );
-        await using IAsyncEnumerator<DataPoint> stream = connector.SubscribeAsync(Ct).GetAsyncEnumerator(Ct);
+        using CancellationTokenSource reading = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        IAsyncEnumerator<DataPoint> stream = connector.SubscribeAsync(reading.Token).GetAsyncEnumerator(reading.Token);
         await stream.FirstMatchAsync(p => p.Quality == DataQuality.Good, "before the password changed");
 
         // As when the password is changed on the server while the client is connected.
@@ -88,20 +89,46 @@ public sealed class ConnectionLossTests : IAsyncLifetime
             Ct
         );
         await stream.FirstMatchAsync(p => p.Quality == DataQuality.Bad, "while the login is rejected");
-        await _client.Logs.WaitForAsync(LOGINS_STOPPED);
-        int loginsBefore = _server.Logs.Count(ACTIVATE_FAILED);
+        // Read on, as a pipeline does: the connector only moves the data source to a new session while it is read.
+        // Without that, only the outdated managed session would log in again, about 30 s after it gave up.
+        Task readingOn = ReadToEndAsync(stream, reading.Token);
 
-        // The managed session keeps reconnecting and the connector keeps trying to open a new session, but neither
-        // may log in before the delay passed.
-        await Task.Delay(loginRetryDelay * 0.7, Ct);
-        Assert.Equal(loginsBefore, _server.Logs.Count(ACTIVATE_FAILED));
-        Assert.True(
-            loginsBefore <= 6,
-            $"Logged in {loginsBefore} times before stopping; the login gate allows two reconnect attempts."
-        );
+        try
+        {
+            await _client.Logs.WaitForAsync(LOGINS_STOPPED);
+            int loginsBefore = _server.Logs.Count(ACTIVATE_FAILED);
 
-        // Logs in again once the delay passed, and is rejected again.
-        await _client.Logs.WaitForAsync(LOGINS_STOPPED, count: 2);
+            // The managed session keeps reconnecting and the connector keeps trying to open a new session, but
+            // neither may log in before the delay passed.
+            await Task.Delay(loginRetryDelay * 0.7, Ct);
+            Assert.Equal(loginsBefore, _server.Logs.Count(ACTIVATE_FAILED));
+            Assert.True(
+                loginsBefore <= 6,
+                $"Logged in {loginsBefore} times before stopping; the login gate allows two reconnect attempts."
+            );
+
+            // Logs in again once the delay passed, and is rejected again.
+            await _client.Logs.WaitForAsync(LOGINS_STOPPED, count: 2);
+        }
+        finally
+        {
+            await reading.CancelAsync();
+            await readingOn;
+        }
+    }
+
+    /// <summary>Reads <paramref name="stream"/> until it ends or is cancelled, then disposes it.</summary>
+    private static async Task ReadToEndAsync(IAsyncEnumerator<DataPoint> stream, CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (await stream.MoveNextAsync()) { }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        finally
+        {
+            await stream.DisposeAsync();
+        }
     }
 
     private async Task ReplaceClientAsync(TestClient client)
