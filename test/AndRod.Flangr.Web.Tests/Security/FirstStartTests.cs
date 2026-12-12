@@ -43,18 +43,16 @@ public sealed partial class FirstStartTests
     private static Task<HttpResponseMessage> PostCodeAsync(HttpClient client, string code) =>
         PostAsync(client, "code", new() { ["Code.SetupCode"] = code });
 
-    private static string ReadCode(AppFactory factory)
-    {
-        SetupCodeFile file = factory.Services.GetRequiredService<SetupCodeFile>();
-        return File.ReadLines(file.FilePath).First();
-    }
+    /// <summary>The code is only logged when created, so the test renews it to learn it.</summary>
+    private static Task<string> ReadCodeAsync(AppFactory factory) =>
+        factory.Services.GetRequiredService<SetupCodeStore>().RenewAsync(TestContext.Current.CancellationToken);
 
     [Fact]
     public async Task Get_FirstStart_WhenAnAdminExists_Is404()
     {
         using AppFactory factory = new();
         await factory.CreateLocalUserAsync("boss", PASSWORD, Role.Admin);
-        await factory.Services.GetRequiredService<SetupCodeFile>().EnsureAsync(TestContext.Current.CancellationToken);
+        await factory.Services.GetRequiredService<SetupCodeStore>().EnsureAsync(TestContext.Current.CancellationToken);
 
         HttpResponseMessage response = await NewClient(factory).GetAsync("/first-start", TestContext.Current.CancellationToken);
 
@@ -80,7 +78,7 @@ public sealed partial class FirstStartTests
     {
         using AppFactory factory = new();
 
-        HttpResponseMessage response = await PostCodeAsync(NewClient(factory), ReadCode(factory));
+        HttpResponseMessage response = await PostCodeAsync(NewClient(factory), await ReadCodeAsync(factory));
         string html = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -115,7 +113,7 @@ public sealed partial class FirstStartTests
             "account",
             new()
             {
-                ["Account.SetupCode"] = ReadCode(factory),
+                ["Account.SetupCode"] = await ReadCodeAsync(factory),
                 ["Account.UserName"] = "boss",
                 ["Account.DisplayName"] = "The Boss",
                 ["Account.Password"] = "x",
@@ -148,7 +146,7 @@ public sealed partial class FirstStartTests
         HttpResponseMessage response = await PostAsync(
             NewClient(factory),
             "account",
-            AccountFields(ReadCode(factory), "first-secret-pw", "other-secret-pw")
+            AccountFields(await ReadCodeAsync(factory), "first-secret-pw", "other-secret-pw")
         );
         string html = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
@@ -176,7 +174,7 @@ public sealed partial class FirstStartTests
     {
         using AppFactory factory = new();
         HttpClient client = NewClient(factory);
-        string code = ReadCode(factory);
+        string code = await ReadCodeAsync(factory);
 
         for (int i = 0; i < 5; i++)
         {
@@ -193,7 +191,7 @@ public sealed partial class FirstStartTests
     {
         using AppFactory factory = new();
         HttpClient client = NewClient(factory);
-        string code = ReadCode(factory);
+        string code = await ReadCodeAsync(factory);
 
         HttpResponseMessage step2 = await PostCodeAsync(client, code);
         Assert.Contains("Account.UserName", await step2.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));

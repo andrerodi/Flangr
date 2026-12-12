@@ -1,4 +1,5 @@
 using AndRod.Flangr.Application.Persistence;
+using AndRod.Flangr.Application.Security;
 using AndRod.Flangr.Application.Users;
 using AndRod.Flangr.Base.Domain.Entities;
 using AndRod.Flangr.Domain.DataSources;
@@ -35,6 +36,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IDataPr
     public DbSet<DataTarget> DataTargets => Set<DataTarget>();
     public DbSet<Route> Routes => Set<Route>();
     public DbSet<SignInSettings> SignInSettings => Set<SignInSettings>();
+    public DbSet<PendingSetupCode> SetupCodes => Set<PendingSetupCode>();
 
     /// <summary>
     /// Declares which version the caller based its changes on, e.g. from a DTO. Saving then fails with

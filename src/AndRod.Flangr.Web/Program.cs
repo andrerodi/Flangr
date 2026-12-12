@@ -56,7 +56,7 @@ builder
     .AddDomainServices()
     .AddApplicationServices()
     .AddInfrastructure(o => o.UseSqlite(connectionString), keyOptions)
-    .AddSetupCode(DataDirectory(connectionString))
+    .AddSetupCode()
     .AddOpcUaInfrastructure(
         o => builder.Configuration.GetSection(OpcUaConnectorOptions.SECTION_NAME).Bind(o),
         o => builder.Configuration.GetSection(OpcUaConnectorOptions.SECTION_NAME).Bind(o)
@@ -145,7 +145,7 @@ using (IServiceScope scope = app.Services.CreateScope())
 }
 
 await app.Services.GetRequiredService<SignInSettingsCache>().LoadAsync();
-await app.Services.GetRequiredService<SetupCodeFile>().EnsureAsync();
+await app.Services.GetRequiredService<SetupCodeStore>().EnsureAsync();
 await plugins.InitializeAsync(app.Services, app.Lifetime.ApplicationStopping);
 
 if (behindProxy)

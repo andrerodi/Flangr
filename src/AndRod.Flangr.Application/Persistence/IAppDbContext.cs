@@ -1,6 +1,7 @@
 using AndRod.Flangr.Base.Domain.Entities;
 using AndRod.Flangr.Domain.DataSources;
 using AndRod.Flangr.Domain.DataTargets;
+using AndRod.Flangr.Application.Security;
 using AndRod.Flangr.Application.Users;
 using AndRod.Flangr.Domain.Routes;
 using AndRod.Flangr.Domain.Security;
@@ -39,6 +40,12 @@ public interface IAppDbContext
     /// Gets the <see cref="DbSet{TEntity}"/> of <see cref="SignInSettings"/>; it holds a single row.
     /// </summary>
     DbSet<SignInSettings> SignInSettings { get; }
+
+    /// <summary>
+    /// Gets the <see cref="DbSet{TEntity}"/> of <see cref="PendingSetupCode"/>; it holds a row only until the first
+    /// administrator is created.
+    /// </summary>
+    DbSet<PendingSetupCode> SetupCodes { get; }
 
     /// <summary>
     /// Gets the database of this context, e.g. for transactions. Commands already run in one, see

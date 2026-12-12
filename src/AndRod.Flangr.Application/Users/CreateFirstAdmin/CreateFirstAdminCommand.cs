@@ -84,6 +84,7 @@ internal sealed class CreateFirstAdminCommandHandler(
             return created.ToInvalid();
         }
 
+        await db.SetupCodes.ExecuteDeleteAsync(cancellationToken);
         setupCode.Consume();
         return Result.Success();
     }
